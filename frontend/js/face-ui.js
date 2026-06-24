@@ -122,6 +122,22 @@
             var result = fl.detectForVideo(video, performance.now());
             if (!result.faceLandmarks || !result.faceLandmarks.length) return;
             latestKps = result.faceLandmarks[0];
+
+            if (training && analyzer) {
+                var st = analyzer.process(latestKps);
+                phaseEl.textContent = st.phase || '--';
+                repEl.textContent = st.rep_count || 0;
+                dispEl.textContent = (st.displacement * 100).toFixed(1) + '%';
+                if (st.metrics) {
+                    symEl.textContent = (st.metrics.symmetry * 100).toFixed(0) + '%';
+                    holdEl.textContent = st.hold_frames ? st.hold_frames + '帧' : '--';
+                }
+                if (st.alerts && st.alerts.length) {
+                    alertsEl.style.display = 'block';
+                    alertsEl.innerHTML = st.alerts.map(function(a){return'<div class="alert">'+a+'</div>';}).join('');
+                } else { alertsEl.style.display = 'none'; }
+            }
+
             draw(latestKps);
         }
         rid = requestAnimationFrame(frame);
@@ -187,13 +203,80 @@
 
     if (detectBtn) detectBtn.onclick = doDetect;
 
+    // ── Inline analyzer classes (no external dependency) ──────
+    function Thresholder(thresh, dead) {
+        this.thresh = thresh || 0.04; this.dead = dead || 0.01;
+        this.active = false; this.count = 0;
+    }
+    Thresholder.prototype.update = function(v) {
+        var a = Math.abs(v), phase, done = false;
+        if (!this.active) { if (a >= this.thresh) { this.active = true; phase = 'active'; } else phase = 'ready'; }
+        else { if (a <= this.dead) { this.active = false; this.count++; done = true; phase = 'return'; } else phase = 'active'; }
+        return { phase: phase, rep_count: this.count, displacement: a, repCompleted: done };
+    };
+    Thresholder.prototype.reset = function() { this.active = false; this.count = 0; };
+
+    function MouthTwist() { this.det = new Thresholder(0.04, 0.01); this.ref = null; }
+    MouthTwist.prototype.calc = function(kps) {
+        if (!this.ref) this.ref = kps.map(function(k){ return {x:k.x,y:k.y}; });
+    var r = _refD(kps), lh=0, rh=0;
+    if (r>1e-9) { lh=(kps[61].x-this.ref[61].x)/r; rh=(kps[291].x-this.ref[291].x)/r; }
+    // Symmetry: mouth corners distance from midline
+    var mid = kps[168].x, ld=Math.abs(kps[61].x-mid), rd=Math.abs(kps[291].x-mid);
+    var sym = Math.max(ld,rd)>1e-9 ? Math.min(ld,rd)/Math.max(ld,rd) : 1;
+    return { left_h:lh, right_h:rh, avg_disp: Math.abs(lh+rh)/2, symmetry: sym };
+    };
+    MouthTwist.prototype.upd = function(m) { var s=this.det.update(m.avg_disp); return {phase:s.phase,rep_count:this.det.count,displacement:s.displacement}; };
+    MouthTwist.prototype.alerts = function(m,s) { var a=[]; if(m.symmetry<0.8)a.push('嘴部动作不对称'); if(s.phase==='active'&&m.avg_disp<0.03)a.push('扭动幅度大一些'); return a; };
+    MouthTwist.prototype.process = function(kps) { var m=this.calc(kps),s=this.upd(m); return {phase:s.phase,rep_count:s.rep_count,displacement:s.displacement,metrics:m,alerts:this.alerts(m,s)}; };
+    MouthTwist.prototype.reset = function() { this.det.reset(); this.ref = null; };
+
+    function PuffCheek() { this.det = new Thresholder(0.04, 0.01); this.ref = null; this.hf = 0; }
+    PuffCheek.prototype.calc = function(kps) {
+        if (!this.ref) this.ref = kps.map(function(k){ return {x:k.x,y:k.y}; });
+    var midX = (kps[168].x+kps[1].x)/2, r = _refD(kps);
+    var lr = r>1e-9 ? Math.abs(kps[116].x-midX)/r : 0;
+    var rr = r>1e-9 ? Math.abs(kps[345].x-midX)/r : 0;
+    var rlr = _refD(this.ref)>1e-9 ? Math.abs(this.ref[116].x-(this.ref[168].x+this.ref[1].x)/2)/_refD(this.ref) : 0;
+    var rrr = _refD(this.ref)>1e-9 ? Math.abs(this.ref[345].x-(this.ref[168].x+this.ref[1].x)/2)/_refD(this.ref) : 0;
+    var le=Math.max(0,lr-rlr), re=Math.max(0,rr-rrr);
+    var mid=kps[168].x, ld=Math.abs(kps[116].x-mid), rd=Math.abs(kps[345].x-mid);
+    var sym=Math.max(ld,rd)>1e-9?Math.min(ld,rd)/Math.max(ld,rd):1;
+    return { left_exp:le, right_exp:re, avg_exp:(le+re)/2, symmetry:sym };
+    };
+    PuffCheek.prototype.upd = function(m) { var s=this.det.update(m.avg_exp); return {phase:s.phase,rep_count:this.det.count,displacement:s.displacement,hold_frames:0,is_holding:false}; };
+    PuffCheek.prototype.alerts = function(m,s) { var a=[]; if(m.symmetry<0.8)a.push('鼓腮不对称'); if(s.phase==='active'&&m.avg_exp<0.03)a.push('鼓气大一些'); return a; };
+    PuffCheek.prototype.process = function(kps) { var m=this.calc(kps),s=this.upd(m); return {phase:s.phase,rep_count:s.rep_count,displacement:s.displacement,metrics:m,alerts:this.alerts(m,s)}; };
+    PuffCheek.prototype.reset = function() { this.det.reset(); this.ref = null; };
+
+    function EyeSquint() { this.counter = {count:0,moving:false,returning:false,peak:0,prev:0}; this.bl=null; this.br=null; }
+    EyeSquint.prototype.calc = function(kps) {
+        function ear(side) { var o=side==='left'?[133,33,159,145]:[362,263,386,374]; var v=Math.hypot(kps[o[2]].x-kps[o[3]].x,kps[o[2]].y-kps[o[3]].y); var h=Math.hypot(kps[o[0]].x-kps[o[1]].x,kps[o[0]].y-kps[o[1]].y); return h>1e-9?v/h:0; }
+    var le=ear('left'), re=ear('right');
+    if (this.bl===null) { this.bl=le; this.br=re; }
+    var mid=kps[168].x, ld=Math.abs(kps[133].x-mid), rd=Math.abs(kps[362].x-mid);
+    var sym=Math.max(ld,rd)>1e-9?Math.min(ld,rd)/Math.max(ld,rd):1;
+    return { left_er:le, right_er:re, left_close:Math.max(0,this.bl-le), right_close:Math.max(0,this.br-re), avg_close:(Math.max(0,this.bl-le)+Math.max(0,this.br-re))/2, symmetry:sym };
+    };
+    EyeSquint.prototype.upd = function(m) {
+        var c=this.counter, v=m.avg_close;
+        if (!c.moving && !c.returning) { if (v>0.02) { c.moving=true; c.peak=v; c.prev=v; } return {phase:c.moving?'moving':'idle',rep_count:c.count,displacement:v}; }
+        if (c.moving) { if (v>c.peak) c.peak=v; if (v<c.prev&&c.peak>0.02) { c.returning=true; c.moving=false; } c.prev=v; if (!c.returning) return {phase:'moving',rep_count:c.count,displacement:v}; }
+        if (v<=0.02) { if (c.peak>0.03) c.count++; c.moving=false; c.returning=false; c.peak=0; c.prev=0; return {phase:'idle',rep_count:c.count,displacement:v}; }
+        return {phase:'returning',rep_count:c.count,displacement:v};
+    };
+    EyeSquint.prototype.alerts = function(m,s) { var a=[]; if(m.symmetry<0.85)a.push('双眼用力不均匀'); if(s.phase==='moving'&&m.avg_close<0.015)a.push('再眯紧一些'); return a; };
+    EyeSquint.prototype.process = function(kps) { var m=this.calc(kps),s=this.upd(m); return {phase:s.phase,rep_count:s.rep_count,displacement:s.displacement,metrics:m,alerts:this.alerts(m,s)}; };
+    EyeSquint.prototype.reset = function() { this.counter = {count:0,moving:false,returning:false,peak:0,prev:0}; this.bl=null; this.br=null; };
+
+    function _refD(kps) { return Math.hypot(kps[168].x-kps[1].x, kps[168].y-kps[1].y); }
+
     // ── Training ─────────────────────────────────────────────
     if (startBtn) startBtn.onclick = function() {
-        var type = exSel.value, A, HF = window.HarFaceEngine;
-        if (!HF) { alert('HarFaceEngine not loaded'); return; }
-        if (type === 'mouth_twist') A = new HF.MouthTwistAnalyzer();
-        else if (type === 'puff_cheek') A = new HF.PuffCheekAnalyzer();
-        else if (type === 'eye_squint') A = new HF.EyeSquintAnalyzer();
+        var type = exSel.value, A;
+        if (type === 'mouth_twist') A = new MouthTwist();
+        else if (type === 'puff_cheek') A = new PuffCheek();
+        else if (type === 'eye_squint') A = new EyeSquint();
         if (!A) return;
         analyzer = A; training = true;
         document.getElementById('face-detect-bar').style.display = 'none';
