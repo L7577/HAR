@@ -189,10 +189,11 @@
 
     // ── Training ─────────────────────────────────────────────
     if (startBtn) startBtn.onclick = function() {
-        var type = exSel.value, A;
-        if (type === 'mouth_twist') A = new HarFaceEngine.MouthTwistAnalyzer();
-        else if (type === 'puff_cheek') A = new HarFaceEngine.PuffCheekAnalyzer();
-        else if (type === 'eye_squint') A = new HarFaceEngine.EyeSquintAnalyzer();
+        var type = exSel.value, A, HF = window.HarFaceEngine;
+        if (!HF) { alert('HarFaceEngine not loaded'); return; }
+        if (type === 'mouth_twist') A = new HF.MouthTwistAnalyzer();
+        else if (type === 'puff_cheek') A = new HF.PuffCheekAnalyzer();
+        else if (type === 'eye_squint') A = new HF.EyeSquintAnalyzer();
         if (!A) return;
         analyzer = A; training = true;
         document.getElementById('face-detect-bar').style.display = 'none';
