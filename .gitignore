@@ -1,0 +1,33 @@
+# Build artifacts
+build/
+dist/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# IDE
+.vscode/
+.idea/
+
+# Database
+*.db
+*.sqlite
+
+# SSL
+*.key
+*.crt
+
+# Docker
+*.tar
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node
+node_modules/
+
+# Model files (downloaded locally, mounted into containers)
+models/*.task

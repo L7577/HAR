@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HAR — 动作分析</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header>
+        <h1>动作分析</h1>
+        <div class="mode-tabs">
+            <button class="mode-btn active" data-mode="realtime">实时分析</button>
+            <button class="mode-btn" data-mode="upload">离线分析</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- Real-time panel -->
+        <div id="realtime-panel">
+            <div class="camera-container">
+                <video id="video" autoplay playsinline></video>
+                <canvas id="overlay"></canvas>
+            </div>
+            <div class="stats-panel">
+                <div class="stat">
+                    <span class="label">状态</span>
+                    <span id="state-display" class="value">--</span>
+                </div>
+                <div class="stat">
+                    <span class="label">次数</span>
+                    <span id="rep-count" class="value big">0</span>
+                </div>
+                <div class="stat">
+                    <span class="label">左膝角</span>
+                    <span id="left-knee-angle" class="value">--°</span>
+                </div>
+                <div class="stat">
+                    <span class="label">右膝角</span>
+                    <span id="right-knee-angle" class="value">--°</span>
+                </div>
+                <div class="stat">
+                    <span class="label">躯干倾角</span>
+                    <span id="torso-angle" class="value">--°</span>
+                </div>
+                <div id="alerts" class="alerts-container" style="display:none"></div>
+                <button id="reset-btn" class="btn">重置</button>
+            </div>
+        </div>
+
+        <!-- Upload panel -->
+        <div id="upload-panel" style="display:none">
+            <div class="upload-area">
+                <input type="file" id="upload-input" accept="video/mp4,video/webm,video/quicktime">
+                <button id="upload-btn" class="btn btn-primary">上传并分析</button>
+                <div class="progress-container">
+                    <div id="progress-bar" class="progress-bar"></div>
+                </div>
+            </div>
+            <div id="report-content" class="report-container"></div>
+        </div>
+    </main>
+
+    <script type="importmap">
+    {"imports":{"@mediapipe/tasks-vision":"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs"}}
+    </script>
+    <script type="module">
+    import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+    window.FilesetResolver = FilesetResolver;
+    window.PoseLandmarker = PoseLandmarker;
+    </script>
+
+    <!-- App scripts -->
+    <script src="lib/har-engine.js"></script>
+    <script src="js/camera.js"></script>
+    <script src="js/renderer.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

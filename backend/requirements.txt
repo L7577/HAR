@@ -1,0 +1,11 @@
+# HAR Backend — dependencies only, source mounted via volume
+# har-engine + har-pose inherited from base image (FROM har-pose)
+fastapi>=0.115
+uvicorn[standard]>=0.34
+python-multipart>=0.0.18
+celery[redis]>=5.4
+redis>=5.0
+aiosqlite>=0.20
+psycopg2-binary>=2.9
+pytest>=8.0
+httpx>=0.28

@@ -1,0 +1,3 @@
+# HAR Engine — dependencies only, source mounted via volume
+numpy>=2.0
+pytest>=8.0

@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: har
+      POSTGRES_USER: har
+      POSTGRES_PASSWORD: har-dev-only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9001
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - minio_data:/data
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  celery-worker:
+    image: har-backend:0.3.0
+    command: celery -A app.tasks.worker worker --loglevel=info
+    depends_on:
+      - postgres
+      - redis
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - DATABASE_URL=postgresql://har:har-dev-only@postgres:5432/har
+      - UPLOAD_DIR=/tmp/har-uploads
+      - PYTHONPATH=/opt/har-engine:/opt/har-pose:/app
+    volumes:
+      - ./models:/opt/har-model:ro
+      - ./engine-py:/opt/har-engine:ro
+      - ./pose-py:/opt/har-pose:ro
+      - ./backend:/app
+      - uploads:/tmp/har-uploads
+
+  backend:
+    image: har-backend:0.3.0
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - minio
+      - redis
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - DATABASE_URL=postgresql://har:har-dev-only@postgres:5432/har
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - CORS_ORIGINS=*
+      - UPLOAD_DIR=/tmp/har-uploads
+      - PYTHONPATH=/opt/har-engine:/opt/har-pose:/app
+    volumes:
+      - ./models:/opt/har-model:ro
+      - ./engine-py:/opt/har-engine:ro
+      - ./pose-py:/opt/har-pose:ro
+      - ./backend:/app
+      - uploads:/tmp/har-uploads
+
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+      - "8443:443"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./frontend/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/ssl.crt:/etc/nginx/ssl/ssl.crt:ro
+      - ./frontend/ssl.key:/etc/nginx/ssl/ssl.key:ro
+
+volumes:
+  uploads:
+  pgdata:
+  minio_data:

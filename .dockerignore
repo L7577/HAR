@@ -1,0 +1,42 @@
+# Build artifacts
+build/
+dist/
+*.egg-info/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+
+# IDE
+.vscode/
+.idea/
+
+# Database
+*.db
+*.sqlite
+
+# SSL
+*.key
+*.crt
+
+# Docker
+*.tar
+.dockerignore
+Dockerfile*
+docker-compose*.yml
+
+# Models (mounted as volume)
+models/*.task
+
+# VCS
+.git/
+.gitignore
+
+# Docs
+docs/
+
+# Node
+node_modules/
+
+# Claude
+.claude/
