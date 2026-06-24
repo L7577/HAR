@@ -1,12 +1,17 @@
 # HAR K8s 部署设计
 
-> 状态：待审核 | 日期：2026-06-24
+> 状态：已修正 | 日期：2026-06-24 | 基于 compose v1.0.0
 
 ## 1. 背景与目标
 
 ### 1.1 当前状态
 
-HAR 项目通过 `docker compose` 在单机部署 6 个服务。业务代码（engine-py / pose-py / backend）通过 volume 挂载进容器，仅适合开发调试。
+HAR 项目 compose 版本（main 分支，tag v1.0.0-compose）6 个服务单机运行。源码通过 volume 挂载进容器。功能完整：
+
+- 深蹲实时 + 离线分析
+- 面部 12 区皮肤检测 API (`POST /api/face/detect`)
+- 面部实时训练追踪（扭嘴/鼓腮/眯眼）
+- 115 测试全过
 
 ### 1.2 目标
 
@@ -19,69 +24,77 @@ HAR 项目通过 `docker compose` 在单机部署 6 个服务。业务代码（e
 - 不可变镜像（语义化版本 tag，禁止 `latest`）
 - 一切变更走 Git（ArgoCD 同步，禁止 `kubectl edit`）
 - 日志 stdout/stderr（`kubectl logs` / Loki）
-- 模型文件 bake 进镜像（30MB 无独立 PVC 需求）
+- 模型文件 bake 进镜像（pose 30MB + face 3.6MB = 33.6MB，无独立 PVC 需求）
 
 ---
 
 ## 2. 镜像层次重构
 
-当前 volume 挂载模式改为全部代码 bake 进镜像：
+compose 版核心差异：**源码 volume 挂载 → K8s 全部 COPY 进镜像**。
+
+compose 版 4 层镜像 → K8s 版优化为 3 层（合并 har-pose 空层）：
 
 ```
 python:3.12-slim
- └── har-engine:0.3.0        ← COPY har_engine/ + numpy
-       └── har-mediapipe:0.2.0  ← + mediapipe + opencv-headless
-             └── har-pose:0.3.0    ← COPY har_pose/ + 模型文件
-                   └── har-backend:0.4.0  ← COPY app/ + fastapi/celery
+ └── har-engine:1.0.0           ← COPY har_engine/ + numpy
+       └── har-mediapipe:1.0.0    ← + mediapipe + opencv-headless
+                                    + 模型文件 (pose + face)
+             └── har-backend:1.0.0  ← COPY app/ + har_pose/ + fastapi/celery
+
+独立前端镜像:
+ nginx:alpine
+  └── har-frontend:1.0.0         ← COPY frontend/ + nginx.conf
 ```
 
-### 2.1 engine-py/Dockerfile → har-engine:0.3.0
+> compose 版 har-pose 镜像只有 `FROM har-mediapipe + CMD sleep`，K8s 无需独立运行姿势估计容器（功能内嵌在 backend worker 中），合并到 har-backend 层。
+
+### 2.1 engine-py/Dockerfile → har-engine:1.0.0
 
 ```dockerfile
 FROM python:3.12-slim
 WORKDIR /app
-RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple/
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY har_engine/ ./har_engine/     # ← 新增
+COPY har_engine/ ./har_engine/     # ← K8s: 新增 COPY 源码
 ```
 
-### 2.2 mediapipe-base/Dockerfile → har-mediapipe:0.2.0
+### 2.2 mediapipe-base/Dockerfile → har-mediapipe:1.0.0
 
-仅 bump FROM，无业务代码变更：
 ```dockerfile
-FROM har-engine:0.3.0
-# ... apt-get + mediapipe install 不变 ...
+FROM har-engine:1.0.0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgles2 libgl1 libxcb1 libx11-6 libegl1 libglx0 \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir mediapipe>=0.10.0 \
+    && pip uninstall -y opencv-contrib-python \
+    && pip install --no-cache-dir opencv-python-headless
+# Bake both models (pose: 30MB + face: 3.6MB)
+COPY models/ /opt/har-model/
 ```
 
-### 2.3 pose-py/Dockerfile → har-pose:0.3.0
+### 2.3 backend/Dockerfile → har-backend:1.0.0
 
 ```dockerfile
-FROM har-mediapipe:0.2.0
-COPY har_pose/ ./har_pose/                              # ← 新增
-COPY models/pose_landmarker_heavy.task /opt/har-model/  # ← 新增
-```
-
-### 2.4 backend/Dockerfile → har-backend:0.4.0
-
-```dockerfile
-FROM har-pose:0.3.0
+FROM har-mediapipe:1.0.0
 WORKDIR /app
-RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple/
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app/ ./app/     # ← 新增
+COPY app/ ./app/                              # ← K8s: 新增 COPY 源码
+COPY har_pose/ /tmp/har_pose/                 # ← pose-py 源码临时拷贝
+RUN pip install --no-cache-dir --no-deps /tmp/har_pose/ \
+    && rm -rf /tmp/har_pose
 # CMD 移入 K8s Deployment command 字段
 ```
 
-### 2.5 新增 frontend/Dockerfile → har-frontend:0.1.0
+### 2.4 frontend/Dockerfile → har-frontend:1.0.0（新建）
 
 ```dockerfile
 FROM nginx:alpine
 COPY frontend/ /usr/share/nginx/html/
-COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
-# nginx.conf 中 proxy_pass 改为 K8s Service: http://backend:8000
+COPY frontend/nginx-k8s.conf /etc/nginx/conf.d/default.conf
 ```
+
+> K8s 用专用的 `nginx-k8s.conf`（见 §3.3），与 compose 版 `nginx.conf` 分开，避免互相干扰。
 
 ---
 
@@ -98,13 +111,14 @@ metadata:
 data:
   CELERY_BROKER_URL: "redis://redis:6379/0"
   CELERY_RESULT_BACKEND: "redis://redis:6379/1"
-  DATABASE_URL: "postgresql://har:${DB_PASSWORD}@postgres:5432/har"
+  DATABASE_URL: "postgresql://har:$(DB_PASSWORD)@postgres:5432/har"
   MINIO_ENDPOINT: "minio:9000"
   MINIO_ACCESS_KEY: "minioadmin"
   UPLOAD_DIR: "/tmp/har-uploads"
   CORS_ORIGINS: "*"
-  PYTHONPATH: "/app/har-engine:/app/har-pose:/app"
 ```
+
+> K8s 镜像已 bake 源码到 site-packages，**不需要 PYTHONPATH**（compose 版需要是因为 volume 挂载）。
 
 ### 3.2 Secret（敏感信息）
 
@@ -122,7 +136,32 @@ stringData:
 
 > kind 阶段用 `stringData` 明文。生产环境用 SealedSecrets 或外部 Vault。
 
-### 3.3 TLS（cert-manager）
+### 3.3 前端 nginx-k8s.conf（新建，替代 compose 版 nginx.conf）
+
+```nginx
+server {
+    listen 80;
+    client_max_body_size 500M;
+
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+        try_files $uri $uri/ /index.html;
+    }
+
+    location /api/ {
+        proxy_pass http://backend:8000;          # K8s Service DNS
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+> compose 版的 SSL 证书、`/models/` 路由在 K8s 中移除：TLS 由 Ingress + cert-manager 处理，模型已 bake 在镜像中不需要 nginx 分发。
+
+### 3.4 TLS（cert-manager）
 
 ```yaml
 apiVersion: cert-manager.io/v1
@@ -149,9 +188,11 @@ kind 环境跳过 cert-manager，使用 Ingress Controller 默认证书。
 | 服务 | 方案 | 容量 | kind StorageClass |
 |------|------|------|-------------------|
 | PostgreSQL | StatefulSet + volumeClaimTemplate | 10Gi | standard |
-| MinIO | Deployment + PVC | 50Gi | standard |
+| MinIO | **kind 阶段不部署**（compose 版也未实际使用） | — | — |
 | 上传临时文件 | emptyDir（同 Pod） | — | — |
-| 模型文件 | 镜像内置 | — | — |
+| 模型文件 (pose+face) | 镜像内置 `/opt/har-model/` | — | — |
+
+> MinIO 在 compose 版只是预留，业务代码从未使用（上传文件存本地磁盘）。K8s 生产环境需要对象存储时再加。
 
 ---
 
@@ -170,9 +211,6 @@ deploy/k8s/
 │   ├── postgres-service.yaml
 │   ├── redis-deployment.yaml
 │   ├── redis-service.yaml
-│   ├── minio-deployment.yaml
-│   ├── minio-pvc.yaml
-│   ├── minio-service.yaml
 │   ├── backend-deployment.yaml
 │   ├── backend-service.yaml
 │   ├── celery-deployment.yaml
@@ -276,7 +314,7 @@ spec:
     spec:
       containers:
       - name: backend
-        image: har-backend:0.4.0
+        image: har-backend:1.0.0
         command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
         envFrom:
         - configMapRef:
@@ -315,6 +353,8 @@ spec:
     app: backend
 ```
 
+> backend 包含完整 API：深蹲 upload/task/report + 面部 detect。模型路径 `/opt/har-model/` 由 har-mediapipe 层提供。
+
 #### Celery Worker Deployment
 
 ```yaml
@@ -335,7 +375,7 @@ spec:
     spec:
       containers:
       - name: worker
-        image: har-backend:0.4.0
+        image: har-backend:1.0.0
         command: ["celery", "-A", "app.tasks.worker", "worker", "--loglevel=info"]
         envFrom:
         - configMapRef:
@@ -349,7 +389,14 @@ spec:
         resources:
           requests: { cpu: 500m, memory: 1Gi }
           limits:   { cpu: 2000m, memory: 2Gi }
+        livenessProbe:
+          exec:
+            command: ["celery", "-A", "app.tasks.worker", "inspect", "ping", "-d", "celery@$HOSTNAME"]
+          initialDelaySeconds: 30
+          periodSeconds: 60
 ```
+
+> celery 加 liveness probe（原计划缺失）。模型同样由 har-mediapipe 层提供。
 
 #### Frontend Deployment
 
@@ -371,7 +418,7 @@ spec:
     spec:
       containers:
       - name: frontend
-        image: har-frontend:0.1.0
+        image: har-frontend:1.0.0
         ports:
         - containerPort: 80
         resources:
@@ -389,6 +436,8 @@ spec:
   selector:
     app: frontend
 ```
+
+> 前端仅包含 face-ui.js（面部引擎已内联），不需要 har-face-engine.js 单独文件。
 
 #### Redis Deployment
 
@@ -427,80 +476,6 @@ spec:
   - port: 6379
   selector:
     app: redis
-```
-
-#### MinIO Deployment
-
-```yaml
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: minio-data
-  namespace: har
-spec:
-  accessModes: ["ReadWriteOnce"]
-  resources:
-    requests:
-      storage: 50Gi
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: minio
-  namespace: har
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: minio
-  template:
-    metadata:
-      labels:
-        app: minio
-    spec:
-      containers:
-      - name: minio
-        image: minio/minio:latest
-        args: ["server", "/data", "--console-address", ":9001"]
-        env:
-        - name: MINIO_ROOT_USER
-          valueFrom:
-            configMapKeyRef:
-              name: har-config
-              key: MINIO_ACCESS_KEY
-        - name: MINIO_ROOT_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: har-secret
-              key: MINIO_SECRET_KEY
-        ports:
-        - containerPort: 9000
-        - containerPort: 9001
-        volumeMounts:
-        - name: data
-          mountPath: /data
-        livenessProbe:
-          httpGet:
-            path: /minio/health/live
-            port: 9000
-      volumes:
-      - name: data
-        persistentVolumeClaim:
-          claimName: minio-data
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: minio
-  namespace: har
-spec:
-  ports:
-  - name: api
-    port: 9000
-  - name: console
-    port: 9001
-  selector:
-    app: minio
 ```
 
 #### Ingress
@@ -643,8 +618,8 @@ nodes:
 ```bash
 kind create cluster --name har-dev --config deploy/k8s/kind/kind-cluster-config.yaml
 kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
-kind load docker-image har-backend:0.4.0 --name har-dev
-kind load docker-image har-frontend:0.1.0 --name har-dev
+kind load docker-image har-backend:1.0.0 --name har-dev
+kind load docker-image har-frontend:1.0.0 --name har-dev
 kubectl apply -k deploy/k8s/kind/
 ```
 
@@ -653,20 +628,20 @@ kubectl apply -k deploy/k8s/kind/
 ## 8. GitOps 工作流
 
 ```
-源码仓库 (Gitea/GitHub)         制品仓库 (Harbor)         配置仓库 (Gitea/GitHub)        K8s 集群
-┌─────────────────────┐      ┌─────────────────┐      ┌──────────────────────┐      ┌──────────────┐
-│ har-engine/         │      │                  │      │ deploy/k8s/          │      │              │
-│ har-pose/           │ CI   │ har-engine:0.3.0 │      │   base/              │ CD   │ Namespace:   │
-│ har-backend/   ─────┼─────→│ har-pose:0.3.0   │      │   production/   ─────┼─────→│   har         │
-│ har-frontend/       │      │ har-backend:0.4.0│      │                      │      │              │
-│                      │      │ har-frontend:0.1 │      │                      │      │              │
-│ main → 构建+测试     │      │ tag: 0.4.0-abc12 │      │ ArgoCD watch Git    │      │ 自动同步      │
-└─────────────────────┘      └─────────────────┘      └──────────────────────┘      └──────────────┘
+源码仓库                制品仓库 (Harbor)       配置仓库                   K8s 集群
+┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐     ┌──────────────┐
+│ har-engine/      │  │                  │  │ deploy/k8s/      │     │              │
+│ har-pose/        │  │ har-engine:1.0.0 │  │   base/          │     │ Namespace:   │
+│ har-backend/  CI─┼─→│ har-backend:1.0.0│  │   production/ CD─┼────→│   har         │
+│ har-frontend/    │  │ har-frontend:1.0│  │                  │     │              │
+│                  │  │ tag: 1.0.0-sha  │  │                  │     │              │
+│ main → build+test│  └──────────────────┘  │ ArgoCD watch Git │     │ 自动同步      │
+└──────────────────┘                        └──────────────────┘     └──────────────┘
 ```
 
 1. **CI**（GitHub Actions / Gitea Actions）：
    - push main → `docker build` 全部镜像 → `docker push` 到 Harbor
-   - 镜像 tag：`har-backend:0.4.0-${SHORT_SHA}`
+   - 镜像 tag：`har-backend:1.0.0-${SHORT_SHA}`
 
 2. **CD**（ArgoCD）：
    - 监控配置仓库中 `deploy/k8s/production/`
@@ -679,32 +654,36 @@ kubectl apply -k deploy/k8s/kind/
 
 ### Phase 1: Dockerfile 改造 + 镜像构建
 
-1. 修改 4 个 Dockerfile，添加 COPY 指令 bake 代码
-2. 新建 `frontend/Dockerfile`
-3. 构建全部镜像，`docker compose up` 验证本地开发仍可用
+1. 修改 engine-py/Dockerfile：加 `COPY har_engine/`
+2. 修改 mediapipe-base/Dockerfile：加 `COPY models/`（两个模型）
+3. 修改 backend/Dockerfile：加 `COPY app/` + `COPY har_pose/`
+4. 新建 `frontend/Dockerfile` + `frontend/nginx-k8s.conf`
+5. 构建全部镜像，验证本地 compose 仍可用
 
 ### Phase 2: K8s 清单编写
 
-4. 编写 `deploy/k8s/base/` 全部 YAML
-5. 编写 `deploy/k8s/kind/` overlay + kind 集群配置
-6. 编写 `deploy/k8s/production/` overlay
-7. 修改 nginx.conf：`proxy_pass http://backend:8000`（K8s Service DNS）
+6. 编写 `deploy/k8s/base/` 全部 YAML（不含 MinIO）
+7. 编写 `deploy/k8s/kind/` overlay + kind 集群配置
+8. 编写 `deploy/k8s/production/` overlay
 
 ### Phase 3: kind 验证
 
-8. `kind create cluster` → 4 节点
-9. 安装 ingress-nginx controller
-10. `kind load docker-image` 加载本地镜像
-11. `kubectl apply -k deploy/k8s/kind/`
-12. 端口转发访问 frontend，上传视频验证离线分析
+9. `kind create cluster` → 4 节点
+10. 安装 ingress-nginx controller
+11. `kind load docker-image` 加载本地镜像
+12. `kubectl apply -k deploy/k8s/kind/`
+13. 端口转发访问 frontend，验证：
+    - 深蹲实时分析（浏览器摄像头 + engine-js）
+    - 面部拍照检测（POST /api/face/detect）
+    - 离线视频上传分析（upload → Celery → report）
 
 ### Phase 4: 生产就绪
 
-13. 搭建 Harbor 镜像仓库
-14. 编写 CI pipeline（镜像构建 + push）
-15. 安装 ArgoCD，连接配置仓库
-16. 安装 cert-manager + ClusterIssuer
-17. 资源调优、HPA、PodDisruptionBudget
+14. 搭建 Harbor 镜像仓库
+15. 编写 CI pipeline（镜像构建 + push）
+16. 安装 ArgoCD，连接配置仓库
+17. 安装 cert-manager + ClusterIssuer
+18. 资源调优、HPA、PodDisruptionBudget
 
 ---
 
@@ -714,7 +693,27 @@ kubectl apply -k deploy/k8s/kind/
 |--------|------|------------|
 | 所有 Pod Running | ✓ | ✓ |
 | Ingress 可访问 | ✓ (port-forward) | ✓ (域名) |
-| 离线分析 API 返回正确 reps | ✓ | ✓ |
+| 深蹲离线分析 API 正确 | ✓ | ✓ |
+| POST /api/face/detect 返回报告 | ✓ | ✓ |
+| 面部实时训练可用 | ✓ | ✓ |
 | TLS 证书有效 | 跳过 | ✓ (Let's Encrypt) |
 | 多节点 Pod 分布 | ✓ (3 worker) | ✓ (3-5 node) |
 | ArgoCD Synced + Healthy | — | ✓ |
+| 两个模型文件存在于 backend/worker Pod | ✓ | ✓ |
+
+---
+
+## 修正记录
+
+| # | 修正前 | 修正后 |
+|---|--------|--------|
+| 1 | 只提及 pose 模型 | 两个模型（pose 30MB + face 3.6MB）都 bake 进 har-mediapipe 层 |
+| 2 | 未提及 face API | 验证清单增加 `POST /api/face/detect` |
+| 3 | 版本号 0.3.0/0.4.0 | 统一为 1.0.0 |
+| 4 | nginx 有 `/models/` 路由 | 删除（模型在镜像里），SSL 移到 Ingress |
+| 5 | ConfigMap 有 PYTHONPATH | 删除（bake 模式不需要） |
+| 6 | celery 无 probe | 加 liveness probe |
+| 7 | 4 层镜像含空 har-pose | 优化为 3 层，合并 pose 到 backend |
+| 8 | 无说明 har-face-engine.js | 注明 frontend 仅需 face-ui.js |
+| 9 | MinIO 完整部署 | kind 阶段不部署（compose 也从未使用） |
+| 10 | 单 nginx.conf | K8s 用独立的 nginx-k8s.conf，与 compose 版分离 |
