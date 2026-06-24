@@ -1,0 +1,14 @@
+# [production] TLS via cert-manager + Let's Encrypt
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: har-tls
+  namespace: har
+spec:
+  secretName: har-tls-secret
+  dnsNames:
+  - har.example.com
+  - api.har.example.com
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer

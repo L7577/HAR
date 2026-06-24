@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-worker
+  namespace: har
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: celery-worker
+  template:
+    metadata:
+      labels:
+        app: celery-worker
+    spec:
+      containers:
+      - name: worker
+        image: har-backend:1.0.0
+        command: ["celery", "-A", "app.tasks.worker", "worker", "--loglevel=info"]
+        envFrom:
+        - configMapRef:
+            name: har-config
+        env:
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: har-secret
+              key: DB_PASSWORD
+        resources:
+          requests: { cpu: 500m, memory: 1Gi }
+          limits:   { cpu: 2000m, memory: 2Gi }
+        livenessProbe:
+          exec:
+            command: ["celery", "-A", "app.tasks.worker", "inspect", "ping", "-d", "celery@$HOSTNAME"]
+          initialDelaySeconds: 30
+          periodSeconds: 60
