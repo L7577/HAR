@@ -171,34 +171,87 @@
         return ref > 1e-9 ? Math.abs(kps[i].x - mx) / ref : 0;
     }
 
-    // ── Detection ────────────────────────────────────────────
+    // ── Detection → backend API ──────────────────────────────
     function doDetect() {
         if (!latestKps) { resultEl.innerHTML = '<p style="color:#f66">未检测到面部</p>'; return; }
         detectBtn.textContent = '分析中...';
-        var sym = faceSym(latestKps, [[33,263],[133,362],[61,291],[65,295],[116,345],[64,294],[147,377]]);
-        var eL = eyeR(latestKps, 'left'), eR = eyeR(latestKps, 'right');
-        var cL = cheekR(latestKps, 'left'), cR = cheekR(latestKps, 'right');
-        var overall = Math.round(sym * 100);
-        var grade = overall >= 85 ? '优秀' : overall >= 70 ? '良好' : '需改善';
-        var color = overall >= 85 ? '#0f0' : overall >= 70 ? '#fc0' : '#f66';
-        resultEl.innerHTML = '<div style="text-align:center;padding:8px"><div style="font-size:42px;color:'+color+';font-weight:bold">'+overall+'</div><div style="color:'+color+'">'+grade+'</div></div>';
+        detectBtn.disabled = true;
 
-        var plans = [];
-        if (sym < 0.85) {
-            plans.push({eid:'mouth_twist',name:'扭嘴',area:'法令纹',sets:2,reps:10});
-            plans.push({eid:'puff_cheek',name:'鼓腮',area:'面颊',sets:3,reps:15});
+        // Capture frame to base64
+        var snapCanvas = document.createElement('canvas');
+        snapCanvas.width = video.videoWidth || 640;
+        snapCanvas.height = video.videoHeight || 480;
+        var sctx = snapCanvas.getContext('2d');
+        sctx.drawImage(video, 0, 0);
+        var frameB64 = snapCanvas.toDataURL('image/jpeg', 0.8);
+
+        // Build keypoints array
+        var kpsArr = [];
+        for (var i = 0; i < latestKps.length; i++) {
+            var k = latestKps[i];
+            kpsArr.push({x: k.x, y: k.y, z: k.z || 0, visibility: k.visibility != null ? k.visibility : 1.0});
         }
-        if (Math.abs(eL-eR)/Math.max(eL,eR) > 0.1) {
-            plans.push({eid:'eye_squint',name:'眯眼',area:'鱼尾纹',sets:3,reps:15});
+
+        // Call backend
+        fetch('/api/face/detect', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({frame: frameB64, keypoints: kpsArr}),
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(report) {
+            if (report.detail) throw new Error(report.detail);
+            renderReport(report);
+            detectBtn.textContent = '📷 重新检测';
+            detectBtn.disabled = false;
+        })
+        .catch(function(e) {
+            resultEl.innerHTML = '<p style="color:#f66">❌ 分析失败: ' + e.message + '</p>';
+            detectBtn.textContent = '📷 拍照检测';
+            detectBtn.disabled = false;
+        });
+    }
+
+    function renderReport(report) {
+        var color = report.overall_score >= 85 ? '#0f0' : report.overall_score >= 70 ? '#fc0' : '#f66';
+        var grade = report.overall_score >= 85 ? '优秀' : report.overall_score >= 70 ? '良好' : '需改善';
+
+        // Group regions by concern
+        var regionNames = {
+            'nasolabial_left':'左法令纹','nasolabial_right':'右法令纹',
+            'crow_feet_left':'左鱼尾纹','crow_feet_right':'右鱼尾纹',
+            'glabella':'眉间纹','forehead':'抬头纹',
+            'under_eye_left':'左眼下','under_eye_right':'右眼下',
+            'marionette_left':'左嘴角纹','marionette_right':'右嘴角纹',
+            'cheek_texture':'面颊毛孔','nose_texture':'鼻部毛孔'
+        };
+        var rows = '';
+        for (var i = 0; i < report.regions.length; i++) {
+            var r = report.regions[i];
+            var rc = r.score < 25 ? '#0f0' : r.score < 45 ? '#fc0' : '#f66';
+            rows += '<div style="display:flex;justify-content:space-between;padding:2px 8px"><span>'+(regionNames[r.region]||r.region)+'</span><span style="color:'+rc+'">'+r.score.toFixed(0)+' <small>'+r.grade+'</small></span></div>';
         }
-        if (!plans.length) {
-            plans.push({eid:'mouth_twist',name:'扭嘴',area:'日常保养',sets:2,reps:10});
-            plans.push({eid:'eye_squint',name:'眯眼',area:'日常保养',sets:2,reps:10});
+
+        resultEl.innerHTML =
+            '<div style="text-align:center;padding:8px">'+
+            '<div style="font-size:42px;color:'+color+';font-weight:bold">'+report.overall_score.toFixed(0)+'</div>'+
+            '<div style="color:'+color+'">'+grade+' · 皮肤年龄指数 '+report.skin_age_index+'</div>'+
+            '<div style="margin-top:8px;font-size:0.8rem;color:#aaa">'+
+            '对称度 '+(report.symmetry_score||0).toFixed(0)+'% · 肤色均匀度 '+(report.skin_tone_uniformity||0).toFixed(0)+'%'+
+            '</div>'+
+            '<div style="margin-top:8px;text-align:left;font-size:0.85rem">'+rows+'</div>'+
+            '</div>';
+
+        // Recommendations
+        if (report.recommendations && report.recommendations.length) {
+            recEl.innerHTML = report.recommendations.map(function(p){
+                return '<div style="border-left:3px solid #0f0;padding:6px 10px;margin:4px 0;background:#1a1a3e"><b>'+p.display_name+'</b> <span style="color:#888;float:right">'+p.target_area+'</span><br><small>'+p.sets+'组×'+p.reps_per_set+'次'+(p.hold_seconds?' 保持'+p.hold_seconds+'秒':'')+'</small></div>';
+            }).join('');
+            exSel.innerHTML = report.recommendations.map(function(p){
+                return '<option value="'+p.exercise_id+'">'+p.display_name+' ('+p.target_area+')</option>';
+            }).join('');
+            trainStart.style.display = 'block';
         }
-        recEl.innerHTML = plans.map(function(p){ return '<div style="border-left:3px solid #0f0;padding:6px 10px;margin:4px 0;background:#1a1a3e"><b>'+p.name+'</b> <span style="color:#888;float:right">'+p.area+'</span><br><small>'+p.sets+'组×'+p.reps+'次</small></div>'; }).join('');
-        exSel.innerHTML = plans.map(function(p){ return '<option value="'+p.eid+'">'+p.name+' ('+p.area+')</option>'; }).join('');
-        trainStart.style.display = 'block';
-        detectBtn.textContent = '📷 重新检测';
     }
 
     if (detectBtn) detectBtn.onclick = doDetect;

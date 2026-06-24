@@ -25,7 +25,8 @@ async def health():
     return {"status": "ok"}
 
 
-from .api import upload, task, report
+from .api import upload, task, report, face
 app.include_router(upload.router)
 app.include_router(task.router)
 app.include_router(report.router)
+app.include_router(face.router)
