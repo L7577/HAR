@@ -1,16 +1,19 @@
 # ============================================================
-# HAR Backend — FastAPI + Celery worker
-# Source mounted via volume, only third-party deps in image
-# har-engine + har-pose inherited from har-pose base image
-# Model at /opt/har-model mounted via volume
+# HAR Backend — K8s deployment: all source baked in one layer
+# Sibling images (engine-py, mediapipe-base) provide ONLY system deps
 # ============================================================
-FROM har-pose:0.2.0
+FROM har-mediapipe:1.0.0
 WORKDIR /app
 RUN pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple/
-COPY requirements.txt .
+
+# Runtime deps
+COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app/ ./app/
-COPY pose-py/har_pose/ /tmp/har_pose/
-RUN pip install --no-cache-dir --no-deps /tmp/har_pose/ && rm -rf /tmp/har_pose
+
+# All application source — single layer, same as compose volume mounts
+COPY backend/app/ ./app/
+COPY engine-py/har_engine/ /opt/har-src/har_engine/
+COPY pose-py/har_pose/ /opt/har-src/har_pose/
+
+ENV PYTHONPATH=/opt/har-src:/app
 EXPOSE 8000
-# CMD moved to K8s Deployment spec — different for backend vs celery-worker

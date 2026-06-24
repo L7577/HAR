@@ -38,6 +38,8 @@ spec:
             secretKeyRef:
               name: har-secret
               key: DB_PASSWORD
+        - name: DATABASE_URL
+          value: "postgresql://har:$(DB_PASSWORD)@postgres:5432/har"
         ports:
         - containerPort: 8000
         resources:
