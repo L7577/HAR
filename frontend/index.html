@@ -61,47 +61,62 @@
             <div id="report-content" class="report-container"></div>
         </div>
 
-        <!-- Face training panel -->
+        <!-- Face panel -->
         <div id="face-panel" style="display:none">
-            <div class="exercise-selector">
-                <label>选择训练：</label>
-                <select id="face-exercise-select">
-                    <option value="mouth_twist">扭嘴练习</option>
-                    <option value="puff_cheek">鼓腮练习</option>
-                    <option value="eye_squint">眯眼放松</option>
-                </select>
-                <button id="face-reset-btn" class="btn">重置</button>
-            </div>
+            <!-- Shared camera -->
             <div class="camera-container">
                 <video id="face-video" autoplay playsinline></video>
                 <canvas id="face-overlay"></canvas>
             </div>
-            <div class="stats-panel">
-                <div class="stat">
-                    <span class="label">训练</span>
-                    <span id="face-exercise-name" class="value">--</span>
+
+            <!-- ── Detection controls ── -->
+            <div id="face-detect-controls">
+                <div style="text-align:center;margin:12px 0">
+                    <button id="face-detect-btn" class="btn btn-primary">📷 拍照检测</button>
                 </div>
-                <div class="stat">
-                    <span class="label">状态</span>
-                    <span id="face-phase" class="value">--</span>
+                <div id="face-detect-result" class="detect-result"></div>
+                <div id="face-rec-list" class="rec-list"></div>
+                <div style="text-align:center;margin-top:12px">
+                    <label>选择训练：</label>
+                    <select id="face-exercise-select">
+                        <option value="mouth_twist">扭嘴练习</option>
+                        <option value="puff_cheek">鼓腮练习</option>
+                        <option value="eye_squint">眯眼放松</option>
+                    </select>
+                    <button id="face-start-train-btn" class="btn btn-primary">▶ 开始训练</button>
                 </div>
-                <div class="stat">
-                    <span class="label">次数</span>
-                    <span id="face-rep-count" class="value big">0</span>
+            </div>
+
+            <!-- ── Training controls ── -->
+            <div id="face-train-controls" style="display:none">
+                <h2 id="face-exercise-name">--</h2>
+                <div style="text-align:left;margin-bottom:8px">
+                    <button id="face-back-btn" class="btn">← 返回检测</button>
+                    <button id="face-reset-btn" class="btn">重置</button>
                 </div>
-                <div class="stat">
-                    <span class="label">位移</span>
-                    <span id="face-displacement" class="value">--</span>
+                <div class="stats-panel">
+                    <div class="stat">
+                        <span class="label">状态</span>
+                        <span id="face-phase" class="value">--</span>
+                    </div>
+                    <div class="stat">
+                        <span class="label">次数</span>
+                        <span id="face-rep-count" class="value big">0</span>
+                    </div>
+                    <div class="stat">
+                        <span class="label">位移</span>
+                        <span id="face-displacement" class="value">--</span>
+                    </div>
+                    <div class="stat">
+                        <span class="label">对称度</span>
+                        <span id="face-symmetry" class="value">--%</span>
+                    </div>
+                    <div class="stat">
+                        <span class="label">保持</span>
+                        <span id="face-hold" class="value">--</span>
+                    </div>
+                    <div id="face-alerts" class="alerts-container" style="display:none"></div>
                 </div>
-                <div class="stat">
-                    <span class="label">对称度</span>
-                    <span id="face-symmetry" class="value">--%</span>
-                </div>
-                <div class="stat">
-                    <span class="label">保持</span>
-                    <span id="face-hold" class="value">--</span>
-                </div>
-                <div id="face-alerts" class="alerts-container" style="display:none"></div>
             </div>
         </div>
     </main>
