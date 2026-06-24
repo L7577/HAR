@@ -16,6 +16,58 @@
 
 ---
 
+## 环境要求与冲突处理
+
+### 前置工具
+
+| 工具 | 最低版本 | 检查命令 | 安装 |
+|------|---------|---------|------|
+| Docker | 24+ | `docker --version` | 已安装 |
+| kind | 0.20+ | `kind version` | `go install sigs.k8s.io/kind@latest` |
+| kubectl | 1.28+ | `kubectl version --client` | `curl -LO "https://dl.k8s.io/release/..."` |
+
+### 磁盘空间
+
+K8s 镜像（4 个）约 **2.5GB**，加上 kind 集群 overhead 约 1GB。确保至少 **10GB 可用空间**。
+
+```bash
+df -h / | tail -1    # 检查根分区
+```
+
+当前环境：18GB 可用，足够。
+
+> 构建后运行 `docker image prune -f` 清理 dangling 层。
+
+### kind 端口规划
+
+kind 集群的 Ingress Controller 需要绑定主机端口。compose 版已占用以下端口，**运行 kind 前必须停止 compose**：
+
+| 端口 | compose | kind | 说明 |
+|------|---------|------|------|
+| 8000 | backend (FastAPI) | — | kind 内部使用，不映射到宿主机 |
+| 8080 | frontend HTTP | **kind Ingress HTTP** | 冲突！二选一 |
+| 8443 | frontend HTTPS | **kind Ingress HTTPS** | 冲突！二选一 |
+| 5432 | postgres | — | kind 内部使用 |
+| 6379 | redis | — | kind 内部使用 |
+| 9000 | minio | — | kind 不部署 minio |
+
+### compose 与 kind 不能同时运行
+
+```bash
+# 切换到 kind 环境
+docker compose down           # 停止 compose，释放端口
+kind create cluster ...        # 启动 kind
+kubectl apply -k ...           # 部署
+
+# 切换回 compose
+kind delete cluster --name har-dev
+docker compose up -d
+```
+
+> compose 和 kind 都是本地开发工具，同时运行会产生端口冲突。生产集群在远程物理机上，不存在此问题。
+
+---
+
 ## 快速开始
 
 ### kind（本地模拟）
