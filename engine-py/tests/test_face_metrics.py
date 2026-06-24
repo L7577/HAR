@@ -132,6 +132,7 @@ class TestNormalise:
 class TestBilateralSymmetry:
     def test_perfect_symmetry(self):
         kps = _make_468_kps({
+            168: (0.0, 0.35, 0.0),    # nose bridge (midline reference)
             61: (-0.05, 0.70, 0.0),
             291: (0.05, 0.70, 0.0),
         })
@@ -140,6 +141,7 @@ class TestBilateralSymmetry:
 
     def test_asymmetric_mouth(self):
         kps = _make_468_kps({
+            168: (0.0, 0.35, 0.0),    # nose bridge
             61: (-0.03, 0.70, 0.0),
             291: (0.08, 0.70, 0.0),
         })

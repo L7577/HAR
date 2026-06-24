@@ -139,14 +139,16 @@ def bilateral_symmetry(
     """Compute bilateral symmetry score (0-1) across keypoint pairs.
 
     1.0 = perfect symmetry (equal distances from face midline for each pair).
+    Midline is approximated as the nose bridge x-coordinate.
     """
     if not pairs:
         return 1.0
+    midline = kps[NOSE_BRIDGE].x  # use nose bridge as midline reference
     ratios = []
     for left_idx, right_idx in pairs:
-        left = abs(kps[left_idx].x)
-        right = abs(kps[right_idx].x)
-        max_d = max(left, right)
+        left_dist = abs(kps[left_idx].x - midline)
+        right_dist = abs(kps[right_idx].x - midline)
+        max_d = max(left_dist, right_dist)
         if max_d > 1e-9:
-            ratios.append(min(left, right) / max_d)
+            ratios.append(min(left_dist, right_dist) / max_d)
     return float(np.mean(ratios)) if ratios else 1.0
