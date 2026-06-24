@@ -22,12 +22,14 @@
 
 ### 2.1 已有镜像
 
-| 镜像 | 来源 | 内容 |
-|------|------|------|
-| `har-engine:1.0.0` | `engine-py/Dockerfile` | numpy, pytest, har-engine 包 |
-| `har-mediapipe:1.0.0` | `mediapipe-base/Dockerfile` | mediapipe, opencv-headless, 系统 GL 库 |
-| `har-pose:1.0.0` | `pose-py/Dockerfile` | 代码挂载，依赖全部在 har-mediapipe |
-| `har-backend:1.0.0` | `backend/Dockerfile` | fastapi, celery, redis, har-engine, har-pose |
+| 镜像 | 来源 | 版本 | 内容 |
+|------|------|------|------|
+| `har-engine` | `engine-py/Dockerfile` | `pyproject.toml` → `1.0.0` | numpy, pytest, har-engine |
+| `har-mediapipe` | `mediapipe-base/Dockerfile` | 跟随 har-engine 版本 | mediapipe, opencv-headless, GL 库 |
+| `har-pose` | `pose-py/Dockerfile` | `pyproject.toml` → `1.0.0` | 代码挂载，依赖在 har-mediapipe |
+| `har-backend` | `backend/Dockerfile` | `pyproject.toml` → `1.0.0` | fastapi, celery, redis, face API |
+
+> 版本号以各组件 `pyproject.toml` 为准，Docker tag 与之保持一致。修改 `pyproject.toml` 版本后，重建镜像并更新 `docker-compose.yml` 中对应的 tag。
 | `node:20-alpine` | 官方 | 前端 JS 测试与构建 |
 | `nginx:alpine` | 官方 | 前端生产 |
 | `redis:7-alpine` | 官方 | 消息队列/缓存 |
@@ -44,10 +46,30 @@
 | 本地包依赖 | `COPY → pip install → rm`（临时拷贝安装后删除） | har-engine 被 har-pose 依赖 |
 | 应用代码 | compose 里 `-v` 挂载，不进镜像 | backend/app/ |
 
-### 2.3 何时重建镜像
+### 2.3 版本号规则
+
+**每个组件独立版本，以各自的 `pyproject.toml` 为源头。**
+
+| 规则 | 说明 |
+|------|------|
+| 版本源头 | `pyproject.toml` 的 `version` 字段，Docker tag 与之保持一致 |
+| 版本格式 | `MAJOR.MINOR.PATCH`（语义化版本） |
+| MAJOR 升级 | 破坏性 API 变更、不向后兼容 |
+| MINOR 升级 | 新增功能、新增端点、新增分析器 |
+| PATCH 升级 | bug 修复、性能优化、阈值调整 |
+
+**版本独立演进示例：**
+```
+har-engine:1.0.0  ──→ 1.0.1 (修 bug) ──→ 1.1.0 (加俯卧撑)
+har-mediapipe:1.0.0 ──────────────────→ 1.1.0 (mediapipe 升级)
+har-pose:1.0.0     ───────────────────→ 1.0.1 (只改代码，不改版本号因为挂载生效)
+har-backend:1.0.0  ──→ 1.1.0 (加端点)
+```
+
+### 2.4 何时重建镜像
 
 - 只改代码 → 不重建，挂载生效
-- 改了 `pyproject.toml` / `Dockerfile` → 需要重建
+- 改了 `pyproject.toml` / `Dockerfile` → 需要重建，版本号按上述规则升级
 - **改 Dockerfile ≠ 立即重建。** 改动确认正确后，一次性重建，不要改一行试一次
 - 重建后立即 `docker image prune -f`
 
