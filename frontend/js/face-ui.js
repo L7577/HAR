@@ -64,29 +64,38 @@
     async function startFaceCamera() {
         if (stream) return;
         await openCamera(facingMode);
+        syncCanvasSize();
         drawPreviewLoop();
     }
 
     async function openCamera(mode) {
-        // Stop any existing stream
         if (stream) {
             stream.getTracks().forEach(t => t.stop());
             stream = null;
         }
         try {
             stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: 1280, height: 720, facingMode: { exact: mode } },
+                video: { width: 640, height: 480, facingMode: { exact: mode } },
+                audio: false,
             });
         } catch (_) {
-            // Fall back to any camera if exact mode fails
             stream = await navigator.mediaDevices.getUserMedia({
-                video: { width: 1280, height: 720 },
+                video: { width: 640, height: 480 },
+                audio: false,
             });
         }
         faceVideo.srcObject = stream;
         await faceVideo.play();
-        faceCanvas.width = faceVideo.videoWidth;
-        faceCanvas.height = faceVideo.videoHeight;
+        syncCanvasSize();
+    }
+
+    function syncCanvasSize() {
+        const vw = faceVideo.videoWidth || 640;
+        const vh = faceVideo.videoHeight || 480;
+        // Match canvas buffer to display size to avoid coordinate mismatch
+        const rect = faceCanvas.parentElement.getBoundingClientRect();
+        faceCanvas.width = rect.width || vw;
+        faceCanvas.height = (rect.width / vw * vh) || vh;
     }
 
     // Flip camera button
@@ -101,16 +110,17 @@
         faceVideo.srcObject = null;
     }
 
-    // ── Live preview (FaceMesh overlay only, no analysis) ────
+    // ── Live preview (FaceMesh overlay, no analysis) ────
     function drawPreviewLoop() {
         const ctx = faceCanvas.getContext('2d');
         function draw() {
             if (!stream || facePanel.style.display === 'none') return;
             if (faceVideo.readyState >= 2 && faceLandmarker) {
                 const result = faceLandmarker.detectForVideo(faceVideo, performance.now());
-                ctx.clearRect(0, 0, faceCanvas.width, faceCanvas.height);
                 if (result.faceLandmarks && result.faceLandmarks.length > 0) {
-                    drawFullFaceMesh(result.faceLandmarks[0], ctx, faceCanvas.width, faceCanvas.height);
+                    const kps = result.faceLandmarks[0];
+                    ctx.clearRect(0, 0, faceCanvas.width, faceCanvas.height);
+                    drawFullFaceMesh(kps, ctx);
                 }
             }
             requestAnimationFrame(draw);
@@ -292,7 +302,7 @@
                     const state = analyzer.process(kps, dt);
                     updateStats(state, state.metrics);
                     showAlerts(state.alerts);
-                    drawFullFaceMesh(kps, ctx, faceCanvas.width, faceCanvas.height);
+                    drawFullFaceMesh(kps, ctx);
                 }
             }
             animFrameId = requestAnimationFrame(processFrame);
@@ -311,62 +321,51 @@
         alertsContainer.style.display = 'none';
     });
 
-    // ── Full FaceMesh drawing (for both detection + training) ─
-    function drawFullFaceMesh(kps, ctx, w, h) {
-        ctx.clearRect(0, 0, w, h);
+    // ── FaceMesh drawing ─────────────────────────────────────
+    function drawFullFaceMesh(kps, ctx) {
+        const w = ctx.canvas.width;
+        const h = ctx.canvas.height;
         if (!kps) return;
         ctx.strokeStyle = '#00ff00';
         ctx.lineWidth = 1;
         ctx.fillStyle = '#00ff00';
 
-        // Face oval
-        const oval = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,
-                      400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,
-                      54,103,67,109];
-        drawContour(ctx, kps, oval, w, h);
+        function toPixel(kp) { return [kp.x * w, kp.y * h]; }
 
-        // Lips
-        const lipsOuter = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
-        drawContourClosed(ctx, kps, lipsOuter, w, h);
-
-        // Left eye
-        const leftEye = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
-        drawContourClosed(ctx, kps, leftEye, w, h);
-        // Right eye
-        const rightEye = [362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398];
-        drawContourClosed(ctx, kps, rightEye, w, h);
-
-        // Key points (mouth corners, cheeks)
-        const keyPts = [61,291,116,345,64,294];
-        for (const i of keyPts) {
-            const kp = kps[i];
-            if (!kp || kp.visibility === 0) continue;
+        function drawPoly(indices, close) {
             ctx.beginPath();
-            ctx.arc(kp.x * w, kp.y * h, 3, 0, Math.PI * 2);
+            let first = true;
+            for (const i of indices) {
+                const kp = kps[i]; if (!kp) continue;
+                const [px, py] = toPixel(kp);
+                if (first) { ctx.moveTo(px, py); first = false; }
+                else ctx.lineTo(px, py);
+            }
+            if (close) ctx.closePath();
+            ctx.stroke();
+        }
+
+        // Face oval
+        drawPoly([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,
+                  400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,
+                  54,103,67,109], false);
+
+        // Lips (closed)
+        drawPoly([61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185], true);
+
+        // Eyes
+        drawPoly([33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246], true);
+        drawPoly([362,382,381,380,374,373,390,249,263,466,388,387,386,385,384,398], true);
+
+        // Key dots
+        for (const i of [61,291,116,345,64,294]) {
+            const kp = kps[i];
+            if (!kp) continue;
+            const [px, py] = toPixel(kp);
+            ctx.beginPath();
+            ctx.arc(px, py, 3, 0, Math.PI * 2);
             ctx.fill();
         }
-    }
-
-    function drawContour(ctx, kps, indices, w, h) {
-        ctx.beginPath();
-        let first = true;
-        for (const i of indices) {
-            const kp = kps[i]; if (!kp) continue;
-            if (first) { ctx.moveTo(kp.x*w, kp.y*h); first = false; }
-            else ctx.lineTo(kp.x*w, kp.y*h);
-        }
-        ctx.stroke();
-    }
-    function drawContourClosed(ctx, kps, indices, w, h) {
-        ctx.beginPath();
-        let first = true;
-        for (const i of indices) {
-            const kp = kps[i]; if (!kp) continue;
-            if (first) { ctx.moveTo(kp.x*w, kp.y*h); first = false; }
-            else ctx.lineTo(kp.x*w, kp.y*h);
-        }
-        ctx.closePath();
-        ctx.stroke();
     }
 
     // ── Mode switching (called from app.js) ──────────────────
