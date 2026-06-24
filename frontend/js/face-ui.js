@@ -43,7 +43,7 @@
             'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm');
         faceLandmarker = await window.FaceLandmarker.createFromOptions(wasm, {
             baseOptions: {
-                modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task',
+                modelAssetPath: '/models/face_landmarker.task',
                 delegate: 'GPU',
             },
             runningMode: 'VIDEO',
@@ -276,12 +276,17 @@
         document.getElementById('face-detect-bar').style.display = 'flex';
         detectResult.style.display = 'block';
         recList.style.display = 'block';
-        detectResult.innerHTML = '<p style="color:#888">⏳ 下载模型中(约5MB)...</p>';
+        detectResult.innerHTML = '<p style="color:#888">⏳ 加载模型...</p>';
 
-        await initLandmarker();
-        detectResult.innerHTML = '<p style="color:#888">📷 启动摄像头...</p>';
-        await openCamera(facingMode);
-        detectResult.innerHTML = '<p style="color:#888">✅ 就绪，点击「拍照检测」</p>';
+        try {
+            await initLandmarker();
+            detectResult.innerHTML = '<p style="color:#888">📷 启动摄像头...</p>';
+            await openCamera(facingMode);
+            detectResult.innerHTML = '<p style="color:#888">✅ 就绪，点击「拍照检测」</p>';
+        } catch (e) {
+            detectResult.innerHTML = '<p style="color:#ff6666">❌ 初始化失败: ' + e.message + '</p>';
+            console.error('Face init error:', e);
+        }
         mainLoop();
     };
 
