@@ -22,7 +22,7 @@ from har_pose.mediapipe_estimator import MediaPipeEstimator
 def run_offline_analysis(
     video_path: str | Path,
     exercise: str = "squat",
-    sample_rate: int = 10,
+    sample_rate: int = 15,
 ) -> AnalysisReport:
     """Analyze a video file frame-by-frame and produce a full report.
 
@@ -105,11 +105,9 @@ def run_offline_analysis(
             "state": state,
         })
 
-        # Detect rep completion
-        if (
-            state == "standing"
-            and analyzer._state_machine.rep_count > report.total_reps
-        ):
+        # Detect rep completion — full (ascending→standing) or partial
+        # (ascending→bottom bounce). State machine counts both patterns.
+        if analyzer._state_machine.rep_count > report.total_reps:
             rep_data = _build_rep_data(
                 analyzer._rep_data, report.total_reps + 1
             )
@@ -124,7 +122,7 @@ def run_offline_analysis(
     # Handle partial rep at end — only count if user actually descended
     if analyzer._rep_data:
         min_knee = min(f["avg_knee"] for f in analyzer._rep_data)
-        if min_knee < 140:  # at least started descending
+        if min_knee < 125:  # at least started descending (matches THRESHOLD_STANDING)
             rep_data = _build_rep_data(analyzer._rep_data, report.total_reps + 1)
             if rep_data:
                 grade = analyzer.evaluate_rep(rep_data)

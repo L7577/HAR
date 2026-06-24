@@ -189,7 +189,7 @@
         var kpsArr = [];
         for (var i = 0; i < latestKps.length; i++) {
             var k = latestKps[i];
-            kpsArr.push({x: k.x, y: k.y, z: k.z || 0, visibility: k.visibility != null ? k.visibility : 1.0});
+            kpsArr.push({x: k.x, y: k.y, z: k.z || 0, visibility: k.visibility > 0 ? k.visibility : 1.0});
         }
 
         // Call backend

@@ -58,6 +58,13 @@ async def detect(request: FaceDetectRequest):
             visibility=float(k.get("visibility", 1.0)),
         ))
 
+    # Diagnostic
+    h, w = frame_rgb.shape[:2]
+    sample_kps = [(i, kps[i].x, kps[i].y, kps[i].visibility) for i in [1,10,33,61,64,116,168,291]]
+    print(f"[face-detect] img={w}x{h} kps={len(kps)}")
+    for i, x, y, v in sample_kps:
+        print(f"  kp[{i}]=({x:.3f},{y:.3f}) px=({int(x*w)},{int(y*h)}) vis={v}")
+
     # Analyze
     try:
         analyzer = FaceSkinAnalyzer()
