@@ -5,8 +5,10 @@ metadata:
   name: frontend
   namespace: har
 spec:
+  type: NodePort
   ports:
   - port: 80
+    nodePort: 30080
   selector:
     app: frontend
 ---
