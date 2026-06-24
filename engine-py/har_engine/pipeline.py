@@ -70,7 +70,7 @@ class StateMachine:
     States: standing -> descending -> bottom -> ascending -> standing (count++)
     """
 
-    hysteresis_frames: int = 3
+    hysteresis_frames: int = 2
     warmup_frames: int = 10
     _state: str = "standing"
     _rep_count: int = 0
@@ -88,7 +88,7 @@ class StateMachine:
     def rep_count(self) -> int:
         return self._rep_count
 
-    THRESHOLD_STANDING = 140.0   # knee angle above this = standing
+    THRESHOLD_STANDING = 125.0   # knee angle above this = standing
     THRESHOLD_BOTTOM = 100.0     # knee angle below this = bottom position
 
     def _next_state(self, knee_angle: float) -> str | None:
@@ -128,8 +128,11 @@ class StateMachine:
         if len(self._buffer) == self.hysteresis_frames:
             first = self._buffer[0]
             if first is not None and all(s == first for s in self._buffer):
-                if first == "standing" and self._state == "ascending" and self._warmup > self.warmup_frames:
-                    self._rep_count += 1
+                if self._state == "ascending" and self._warmup > self.warmup_frames:
+                    if first in ("standing", "bottom"):
+                        # full rep (reached standing) or partial/pulse rep
+                        # (bounced back to bottom without fully standing)
+                        self._rep_count += 1
                 self._state = first
 
         return self._state

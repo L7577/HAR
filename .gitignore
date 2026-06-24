@@ -31,3 +31,10 @@ node_modules/
 
 # Model files (downloaded locally, mounted into containers)
 models/*.task
+
+# Test media / temp
+test.mp4
+tmp_report.json
+*.mp4
+*.mov
+*.avi

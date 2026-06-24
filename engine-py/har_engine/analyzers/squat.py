@@ -45,10 +45,10 @@ class SquatAnalyzer(BaseAnalyzer):
 
     def __init__(self):
         self._kp_smoother = KeypointSmoother(alpha=0.3)
-        self._left_knee_ema = EMAFilter(alpha=0.5)
-        self._right_knee_ema = EMAFilter(alpha=0.5)
-        self._torso_ema = EMAFilter(alpha=0.5)
-        self._state_machine = StateMachine(hysteresis_frames=3)
+        self._left_knee_ema = EMAFilter(alpha=0.7)
+        self._right_knee_ema = EMAFilter(alpha=0.7)
+        self._torso_ema = EMAFilter(alpha=0.7)
+        self._state_machine = StateMachine(hysteresis_frames=2)
         self._rep_data: list[dict] = []      # collects angle snapshots for current rep
         self._completed_reps: list[RepData] = []
         self._timeline: list[dict] = []
@@ -95,9 +95,16 @@ class SquatAnalyzer(BaseAnalyzer):
         return True
 
     def update_state(self, angles: dict[str, float], dt: float) -> str:
-        """Update state machine using the average knee angle."""
-        avg_knee = (angles["left_knee"] + angles["right_knee"]) / 2.0
-        return self._state_machine.update(avg_knee)
+        """Update state machine using the straighter (more extended) knee.
+
+        Uses max rather than average because side-angle cameras and asymmetric
+        stance produce 20-30° offsets between left/right knee measurements.
+        The straighter leg better indicates standing vs. squatting.
+
+        Raw angles are already smoothed upstream by KeypointSmoother;
+        additional EMA here would add lag that misses rapid pulse squats."""
+        best_knee = max(angles["left_knee"], angles["right_knee"])
+        return self._state_machine.update(best_knee)
 
     def evaluate_rep(self, rep: RepData) -> RepGrade:
         """Grade a completed rep based on depth, torso lean, and knee position."""

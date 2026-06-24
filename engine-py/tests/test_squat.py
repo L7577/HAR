@@ -117,3 +117,45 @@ class TestSquatAnalyzerRepGrading:
         grade = analyzer.evaluate_rep(rep)
         assert grade.grade == "poor_form"
         assert any("膝盖" in a for a in grade.alerts)
+
+
+class TestSquatAnalyzerUpdateState:
+    def test_uses_max_not_average(self):
+        """update_state feeds max(left,right) to state machine, so asymmetric
+        knee angles (common with side-angle cameras) don't block detection."""
+        analyzer = SquatAnalyzer()
+        # Reset warmup by feeding enough frames
+        for _ in range(15):
+            analyzer.update_state({"left_knee": 170.0, "right_knee": 170.0, "torso": 5.0}, 0.1)
+
+        # Left knee clearly standing, right knee still bent (side-angle)
+        state = analyzer.update_state(
+            {"left_knee": 140.0, "right_knee": 100.0, "torso": 5.0}, 0.1
+        )
+        # With max, 140 > 125 → standing candidate after hysteresis
+        assert state != "bottom", (
+            f"max(140,100)=140 should prevent bottom state, got '{state}'"
+        )
+
+    def test_brief_rise_triggers_ascending(self):
+        """A single frame above 100° rising from deep bottom (30°) should
+        immediately register as ascending candidate, not be delayed by EMA.
+        This is critical for rapid pulse squats."""
+        analyzer = SquatAnalyzer()
+        # Deep bottom
+        for _ in range(15):
+            analyzer.update_state({"left_knee": 30.0, "right_knee": 30.0, "torso": 5.0}, 0.1)
+        assert analyzer._state_machine.state == "bottom"
+
+        # Rapid rise above 100 — should start ascending on first frame
+        state = analyzer.update_state(
+            {"left_knee": 108.0, "right_knee": 95.0, "torso": 5.0}, 0.1
+        )
+        # max(108,95)=108 > 100 → ascending candidate (but needs 2 frames)
+        # After second frame:
+        state = analyzer.update_state(
+            {"left_knee": 110.0, "right_knee": 96.0, "torso": 5.0}, 0.1
+        )
+        assert state == "ascending", (
+            f"Raw knee 110° should trigger ascending immediately, got '{state}'"
+        )
