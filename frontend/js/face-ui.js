@@ -623,12 +623,8 @@ if (typeof window !== 'undefined') {
     // ── Mode entry/exit ──────────────────────────────────────
     window.showFaceMode = async function () {
         facePanel.style.display = 'block';
-        trainStats.style.display = 'none';
-        trainStart.style.display = 'none';
-        document.getElementById('face-detect-bar').style.display = 'flex';
-        detectResult.style.display = 'block';
-        recList.style.display = 'block';
-        detectResult.innerHTML = '<p style="color:#888">⏳ 加载模型...</p>';
+        facePanel.innerHTML = '<div style="padding:40px;text-align:center;color:#00ff00;font-size:24px">✅ 面部面板已加载<br><small style="color:#888">初始化中...</small></div>';
+        return; // DEBUG: stop here, verify panel shows
 
         try {
             await initLandmarker();
