@@ -112,6 +112,32 @@
     }
 
     // ── Detection (uses cached kps from main loop, no API call) ─
+    // Inline face geometry — avoids dependency on har-face-engine.js load order
+    function _faceSymmetry(kps, pairs) {
+        if (!pairs.length) return 1;
+        const midline = kps[168].x;
+        let sum = 0;
+        for (const [l, r] of pairs) {
+            const ld = Math.abs(kps[l].x - midline);
+            const rd = Math.abs(kps[r].x - midline);
+            const max = Math.max(ld, rd);
+            sum += max > 1e-9 ? Math.min(ld, rd) / max : 1;
+        }
+        return sum / pairs.length;
+    }
+    function _eyeRatio(kps, side) {
+        const oi = side === 'left' ? [133,33,159,145] : [362,263,386,374];
+        const v = Math.hypot(kps[oi[2]].x-kps[oi[3]].x, kps[oi[2]].y-kps[oi[3]].y);
+        const h = Math.hypot(kps[oi[0]].x-kps[oi[1]].x, kps[oi[0]].y-kps[oi[1]].y);
+        return h > 1e-9 ? v/h : 0;
+    }
+    function _cheekRadial(kps, side) {
+        const i = side === 'left' ? 116 : 345;
+        const midX = (kps[168].x + kps[1].x) / 2;
+        const ref = Math.hypot(kps[168].x-kps[1].x, kps[168].y-kps[1].y);
+        return ref > 1e-9 ? Math.abs(kps[i].x - midX) / ref : 0;
+    }
+
     function doDetect() {
         if (!latestKps) {
             detectResult.innerHTML = '<p style="color:#ff6666">尚未检测到面部，请正对摄像头</p>';
@@ -120,14 +146,14 @@
         detectBtn.textContent = '分析中...';
 
         const kps = latestKps;
-        const sym = HarFaceEngine.bilateralSymmetry(kps, [
+        const sym = _faceSymmetry(kps, [
             [33,263],[133,362],[61,291],[65,295],[116,345],[64,294],[147,377],
         ]);
-        const eyeL = HarFaceEngine.eyeRatio(kps, 'left');
-        const eyeR = HarFaceEngine.eyeRatio(kps, 'right');
+        const eyeL = _eyeRatio(kps, 'left');
+        const eyeR = _eyeRatio(kps, 'right');
         const eyeAsym = 1 - Math.min(eyeL,eyeR)/Math.max(eyeL,eyeR);
-        const cheekL = HarFaceEngine.cheekRadial(kps, 'left');
-        const cheekR = HarFaceEngine.cheekRadial(kps, 'right');
+        const cheekL = _cheekRadial(kps, 'left');
+        const cheekR = _cheekRadial(kps, 'right');
         const cheekAsym = Math.abs(cheekL-cheekR)/Math.max(cheekL,cheekR,0.01);
         const overall = Math.round(sym * 100);
         const grade = overall >= 85 ? '优秀' : overall >= 70 ? '良好' : '需改善';
