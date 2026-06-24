@@ -25,8 +25,9 @@ __pycache__/
 Dockerfile*
 docker-compose*.yml
 
-# Models (mounted as volume)
-models/*.task
+# Models (baked into image in K8s, mounted as volume in compose)
+# compose 分支: models/*.task 在 .gitignore 中，不参与构建
+# k8s 分支:   models/ 通过 COPY 进 mediapipe-base 镜像
 
 # VCS
 .git/

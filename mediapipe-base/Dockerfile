@@ -18,4 +18,7 @@ RUN pip install --no-cache-dir mediapipe>=0.10.0 \
     && pip uninstall -y opencv-contrib-python \
     && pip install --no-cache-dir opencv-python-headless
 
+# Bake models — no volume mount needed in K8s
+COPY models/ /opt/har-model/
+
 CMD ["sleep", "infinity"]
