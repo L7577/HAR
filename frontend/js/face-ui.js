@@ -331,6 +331,8 @@ if (typeof window !== 'undefined') {
     'use strict';
 
     const facePanel    = document.getElementById('face-panel');
+    if (!facePanel) { console.warn('face-ui: face-panel not found, exiting'); return; }
+
     const faceVideo    = document.getElementById('face-video');
     const faceCanvas   = document.getElementById('face-overlay');
     const detectBtn    = document.getElementById('face-detect-btn');
@@ -394,7 +396,7 @@ if (typeof window !== 'undefined') {
         await faceVideo.play();
     }
 
-    flipBtn.onclick = async () => {
+    if (flipBtn) flipBtn.onclick = async () => {
         facingMode = facingMode === 'user' ? 'environment' : 'user';
         await openCamera(facingMode);
     };
@@ -521,7 +523,7 @@ if (typeof window !== 'undefined') {
         detectBtn.textContent = '📷 重新检测';
     }
 
-    detectBtn.onclick = doDetect;
+    if (detectBtn) detectBtn.onclick = doDetect;
 
     // ── Training ─────────────────────────────────────────────
     function getAnalyzer(type) {
@@ -532,7 +534,7 @@ if (typeof window !== 'undefined') {
         }
     }
 
-    startBtn.onclick = () => {
+    if (startBtn) startBtn.onclick = () => {
         const type = exerciseSel.value;
         analyzer = getAnalyzer(type);
         if (!analyzer) return;
@@ -547,7 +549,7 @@ if (typeof window !== 'undefined') {
         alertsEl.style.display = 'none';
     };
 
-    backBtn.onclick = () => {
+    if (backBtn) backBtn.onclick = () => {
         isTraining = false;
         if (analyzer) analyzer.reset();
         analyzer = null;
@@ -558,7 +560,7 @@ if (typeof window !== 'undefined') {
         if (detectDone) trainStart.style.display = 'block';
     };
 
-    resetBtn.onclick = () => {
+    if (resetBtn) resetBtn.onclick = () => {
         if (analyzer) analyzer.reset();
         repEl.textContent = '0';
         alertsEl.style.display = 'none';
