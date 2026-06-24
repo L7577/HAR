@@ -652,7 +652,9 @@ kubectl apply -k deploy/k8s/kind/
 
 ## 9. 实施步骤
 
-### Phase 1: Dockerfile 改造 + 镜像构建
+> `[kind]` = kind 本地模拟 | `[production]` = 物理集群 | `[通用]` = 两者均适用
+
+### Phase 1: Dockerfile 改造 + 镜像构建 `[通用]`
 
 1. 修改 engine-py/Dockerfile：加 `COPY har_engine/`
 2. 修改 mediapipe-base/Dockerfile：加 `COPY models/`（两个模型）
@@ -660,30 +662,34 @@ kubectl apply -k deploy/k8s/kind/
 4. 新建 `frontend/Dockerfile` + `frontend/nginx-k8s.conf`
 5. 构建全部镜像，验证本地 compose 仍可用
 
-### Phase 2: K8s 清单编写
+### Phase 2: K8s 清单编写 `[通用]`
 
 6. 编写 `deploy/k8s/base/` 全部 YAML（不含 MinIO）
 7. 编写 `deploy/k8s/kind/` overlay + kind 集群配置
 8. 编写 `deploy/k8s/production/` overlay
 
-### Phase 3: kind 验证
+### Phase 3: kind 验证 `[kind]`
 
-9. `kind create cluster` → 4 节点
-10. 安装 ingress-nginx controller
+9. `kind create cluster` → 4 节点（Docker 容器模拟）
+10. 安装 ingress-nginx controller（kind 专用 deploy）
 11. `kind load docker-image` 加载本地镜像
 12. `kubectl apply -k deploy/k8s/kind/`
-13. 端口转发访问 frontend，验证：
+13. `kubectl port-forward` 访问 frontend，验证：
     - 深蹲实时分析（浏览器摄像头 + engine-js）
     - 面部拍照检测（POST /api/face/detect）
     - 离线视频上传分析（upload → Celery → report）
 
-### Phase 4: 生产就绪
+### Phase 4: 生产就绪 `[production]`
 
-14. 搭建 Harbor 镜像仓库
-15. 编写 CI pipeline（镜像构建 + push）
-16. 安装 ArgoCD，连接配置仓库
-17. 安装 cert-manager + ClusterIssuer
-18. 资源调优、HPA、PodDisruptionBudget
+14. 搭建 Harbor 镜像仓库（替代 `kind load`）
+15. 编写 CI pipeline（`docker build` + `docker push` 到 Harbor）
+16. 安装 ArgoCD，连接配置仓库（替代 `kubectl apply`）
+17. 安装 cert-manager + ClusterIssuer（替代 kind 的 port-forward + 跳过 TLS）
+18. Secret 加密：明文 → SealedSecrets 或 SOPS
+19. 配置 StorageClass（替代 kind 内置 standard）
+20. 配置 imagePullSecret（从 Harbor 拉取镜像）
+21. 资源调优、HPA、PodDisruptionBudget、节点亲和性
+22. 按迁移清单逐项检查（见 K8S.md 最后一节）
 
 ---
 
