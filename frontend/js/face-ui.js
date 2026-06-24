@@ -34,6 +34,7 @@
     let animFrameId = null;
     let isTraining = false;
     let detectDone = false;
+    let latestKps = null;  // cached from main loop, used by detect
 
     // ── Init FaceLandmarker ──────────────────────────────────
     async function initLandmarker() {
@@ -110,25 +111,15 @@
         }
     }
 
-    // ── Detection ────────────────────────────────────────────
-    async function doDetect() {
-        if (!faceLandmarker) {
-            detectResult.innerHTML = '<p style="color:#ff6666">模型尚未加载完成，请稍后再试</p>';
+    // ── Detection (uses cached kps from main loop, no API call) ─
+    function doDetect() {
+        if (!latestKps) {
+            detectResult.innerHTML = '<p style="color:#ff6666">尚未检测到面部，请正对摄像头</p>';
             return;
         }
-        detectBtn.disabled = true;
         detectBtn.textContent = '分析中...';
 
-        const now = performance.now();
-        const result = faceLandmarker.detectForVideo(faceVideo, now);
-        if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
-            detectResult.innerHTML = '<p style="color:#ff6666">未检测到面部，请正对摄像头</p>';
-            detectBtn.disabled = false;
-            detectBtn.textContent = '📷 拍照检测';
-            return;
-        }
-
-        const kps = result.faceLandmarks[0];
+        const kps = latestKps;
         const sym = HarFaceEngine.bilateralSymmetry(kps, [
             [33,263],[133,362],[61,291],[65,295],[116,345],[64,294],[147,377],
         ]);
@@ -178,7 +169,6 @@
         trainStart.style.display = 'block';
         detectDone = true;
         detectBtn.textContent = '📷 重新检测';
-        detectBtn.disabled = false;
     }
 
     detectBtn.onclick = doDetect;
@@ -252,6 +242,7 @@
             if (!result.faceLandmarks || result.faceLandmarks.length === 0) return;
 
             const kps = result.faceLandmarks[0];
+            latestKps = kps;  // cache for detection button
 
             if (isTraining && analyzer) {
                 const dt = (now - lastTime) / 1000;
@@ -285,11 +276,12 @@
         document.getElementById('face-detect-bar').style.display = 'flex';
         detectResult.style.display = 'block';
         recList.style.display = 'block';
-        detectResult.innerHTML = '<p style="color:#888">加载模型中…</p>';
+        detectResult.innerHTML = '<p style="color:#888">⏳ 下载模型中(约5MB)...</p>';
 
         await initLandmarker();
+        detectResult.innerHTML = '<p style="color:#888">📷 启动摄像头...</p>';
         await openCamera(facingMode);
-        detectResult.innerHTML = '<p style="color:#888">点击「拍照检测」开始</p>';
+        detectResult.innerHTML = '<p style="color:#888">✅ 就绪，点击「拍照检测」</p>';
         mainLoop();
     };
 
