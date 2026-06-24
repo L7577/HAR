@@ -28,6 +28,7 @@
     const displacementEl  = document.getElementById('face-displacement');
     const symmetryEl      = document.getElementById('face-symmetry');
     const holdEl          = document.getElementById('face-hold');
+    const faceFlipBtn     = document.getElementById('face-flip-btn');
     const alertsContainer = document.getElementById('face-alerts');
 
     // ── State ────────────────────────────────────────────────
@@ -35,7 +36,8 @@
     let analyzer = null;
     let animFrameId = null;
     let stream = null;
-    let detectionKps = null;  // stored keypoints from detection snapshot
+    let facingMode = 'user';  // 'user' = front camera, 'environment' = rear
+    let detectionKps = null;
 
     const EXERCISE_NAMES = {
         mouth_twist: '扭嘴练习', puff_cheek: '鼓腮练习', eye_squint: '眯眼放松',
@@ -61,16 +63,37 @@
     // ── Camera ───────────────────────────────────────────────
     async function startFaceCamera() {
         if (stream) return;
-        stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: 1280, height: 720, facingMode: 'user' },
-        });
+        await openCamera(facingMode);
+        drawPreviewLoop();
+    }
+
+    async function openCamera(mode) {
+        // Stop any existing stream
+        if (stream) {
+            stream.getTracks().forEach(t => t.stop());
+            stream = null;
+        }
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: 1280, height: 720, facingMode: { exact: mode } },
+            });
+        } catch (_) {
+            // Fall back to any camera if exact mode fails
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { width: 1280, height: 720 },
+            });
+        }
         faceVideo.srcObject = stream;
         await faceVideo.play();
         faceCanvas.width = faceVideo.videoWidth;
         faceCanvas.height = faceVideo.videoHeight;
-        // Show live preview
-        drawPreviewLoop();
     }
+
+    // Flip camera button
+    faceFlipBtn.addEventListener('click', async () => {
+        facingMode = facingMode === 'user' ? 'environment' : 'user';
+        await openCamera(facingMode);
+    });
 
     function stopFaceCamera() {
         stopTracking();
