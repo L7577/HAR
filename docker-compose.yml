@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   celery-worker:
-    image: har-backend:0.3.0
+    image: har-backend:1.0.0
     command: celery -A app.tasks.worker worker --loglevel=info
     depends_on:
       - postgres
@@ -43,7 +43,7 @@ services:
       - uploads:/tmp/har-uploads
 
   backend:
-    image: har-backend:0.3.0
+    image: har-backend:1.0.0
     ports:
       - "8000:8000"
     depends_on:

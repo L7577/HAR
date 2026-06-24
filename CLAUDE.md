@@ -24,10 +24,10 @@
 
 | 镜像 | 来源 | 内容 |
 |------|------|------|
-| `har-engine:0.2.0` | `engine-py/Dockerfile` | numpy, pytest, har-engine 包 |
-| `har-mediapipe:0.1.0` | `mediapipe-base/Dockerfile` | mediapipe, opencv-headless, 系统 GL 库 |
-| `har-pose:0.2.0` | `pose-py/Dockerfile` | 代码挂载，依赖全部在 har-mediapipe |
-| `har-backend:0.3.0` | `backend/Dockerfile` | fastapi, celery, redis, har-engine, har-pose |
+| `har-engine:1.0.0` | `engine-py/Dockerfile` | numpy, pytest, har-engine 包 |
+| `har-mediapipe:1.0.0` | `mediapipe-base/Dockerfile` | mediapipe, opencv-headless, 系统 GL 库 |
+| `har-pose:1.0.0` | `pose-py/Dockerfile` | 代码挂载，依赖全部在 har-mediapipe |
+| `har-backend:1.0.0` | `backend/Dockerfile` | fastapi, celery, redis, har-engine, har-pose |
 | `node:20-alpine` | 官方 | 前端 JS 测试与构建 |
 | `nginx:alpine` | 官方 | 前端生产 |
 | `redis:7-alpine` | 官方 | 消息队列/缓存 |
@@ -61,14 +61,14 @@
 
 **模式一（首选）：常驻容器 + exec**
 ```bash
-docker run -d --name har-dev -v $(pwd)/engine-py:/app har-engine:0.1.0 sleep infinity
+docker run -d --name har-dev -v $(pwd)/engine-py:/app har-engine:1.0.0 sleep infinity
 docker exec har-dev python -m pytest tests/ -v
 # ... 后续全部 exec，复用同一容器 ...
 ```
 
 **模式二：单次批量**
 ```bash
-docker run --rm -v $(pwd)/engine-py:/app har-engine:0.1.0 bash -c "python -c 'import har_engine' && pytest tests/ -v"
+docker run --rm -v $(pwd)/engine-py:/app har-engine:1.0.0 bash -c "python -c 'import har_engine' && pytest tests/ -v"
 ```
 
 ### 3.2 何时重建容器
@@ -76,8 +76,8 @@ docker run --rm -v $(pwd)/engine-py:/app har-engine:0.1.0 bash -c "python -c 'im
 镜像变更后，旧容器必须销毁重建：
 ```bash
 docker stop har-dev && docker rm har-dev
-docker build -t har-engine:0.1.0 -f engine-py/Dockerfile engine-py/
-docker run -d --name har-dev -v $(pwd)/engine-py:/app har-engine:0.1.0 sleep infinity
+docker build -t har-engine:1.0.0 -f engine-py/Dockerfile engine-py/
+docker run -d --name har-dev -v $(pwd)/engine-py:/app har-engine:1.0.0 sleep infinity
 ```
 
 ---
@@ -167,7 +167,7 @@ docker exec har-dev python -m pytest tests/ -v --lf     # 仅失败
 ### 7.4 当前状态
 
 **代码与测试：**
-- ✅ engine-py：25 测试全过
+- ✅ engine-py：28 测试全过
 - ✅ pose-py / backend / frontend / engine-js：代码完成
 - ⚠️ pose-py / backend / frontend / engine-js：零测试
 

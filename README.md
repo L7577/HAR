@@ -9,10 +9,10 @@
 bash scripts/download-models.sh
 
 # 2. 构建镜像（按顺序）
-docker build -t har-engine:0.2.0 -f engine-py/Dockerfile engine-py/
-docker build -t har-mediapipe:0.1.0 -f mediapipe-base/Dockerfile mediapipe-base/
-docker build -t har-pose:0.2.0 -f pose-py/Dockerfile pose-py/
-docker build -t har-backend:0.3.0 -f backend/Dockerfile backend/
+docker build -t har-engine:1.0.0 -f engine-py/Dockerfile engine-py/
+docker build -t har-mediapipe:1.0.0 -f mediapipe-base/Dockerfile mediapipe-base/
+docker build -t har-pose:1.0.0 -f pose-py/Dockerfile pose-py/
+docker build -t har-backend:1.0.0 -f backend/Dockerfile backend/
 
 # 3. 启动全部服务
 docker compose up -d
@@ -90,7 +90,7 @@ HAR/
 
 ```bash
 # 运行测试（全部通过 Docker）
-docker run --rm -v $(pwd)/engine-py:/app har-engine:0.2.0 python -m pytest tests/ -v
+docker run --rm -v $(pwd)/engine-py:/app har-engine:1.0.0 python -m pytest tests/ -v
 
 # 查看日志
 docker compose logs -f backend
