@@ -1,6 +1,20 @@
 # HAR — Kubernetes 部署指南
 
-> k8s 分支 | 基于 compose v1.0.0
+> k8s 主分支 | compose v1.0.0 已归档到 main 分支 + tag
+
+## 当前 K8s 进展
+
+| 组件 | 状态 | 说明 |
+|------|------|------|
+| kind 集群 | ✅ Running | 4 节点 (1 control-plane + 3 worker) |
+| 5 个 Pod | ✅ 全部 1/1 Ready | backend, celery, frontend, postgres, redis |
+| NodePort | ✅ `http://127.0.0.1:8080` | `:30080` → host `:8080` |
+| API 代理 | ✅ `/api/health → 200` | nginx → backend FQDN |
+| 镜像构建 | ✅ 4/4 | engine, mediapipe, backend, frontend |
+| Kustomize | ✅ 3 环境 | base/kind/production |
+| 115 测试 | ✅ 全过 | engine-py |
+| ingress-nginx | ❌ ImagePullBackOff | 网络不通 |
+| 手机访问 | ⚠️ 宿主机 OK，手机 502 | 排查中 |
 
 ## 与 compose 版的核心差异
 

@@ -180,29 +180,29 @@ docker exec har-dev python -m pytest tests/ -v --lf     # 仅失败
 | 组件 | 关键文件 |
 |------|----------|
 | engine-py | `types.py`, `base.py`, `angle.py`, `pipeline.py`, `analyzers/squat.py` |
-| pose-py | `har_pose/base.py`, `har_pose/mediapipe_estimator.py` |
-| backend | `app/main.py`, `app/config.py`, `app/pipeline.py`, `app/tasks/worker.py` |
-| frontend | `js/app.js`, `js/camera.js`, `js/renderer.js`, `js/api.js`, `index.html` |
-| engine-js | `har-engine.js`（浏览器端分析引擎） |
-| 编排 | `docker-compose.yml` |
+| face 子系统 | `face_skin.py`, `face_recommend.py`, `face_pipeline.py`, `face_quality.py` |
+| pose-py | `har_pose/base.py`, `har_pose/mediapipe_estimator.py`, `har_pose/face_estimator.py` |
+| backend | `app/main.py`, `app/config.py`, `app/api/face.py`, `app/tasks/worker.py` |
+| frontend | `js/app.js`, `js/camera.js`, `js/face-ui.js`, `js/renderer.js`, `index.html` |
+| engine-js | `har-engine.js`, `har-face-engine.js` |
+| K8s 编排 | `deploy/k8s/` (Kustomize base/kind/production) |
 
 ### 7.4 当前状态
 
-**代码与测试：**
-- ✅ engine-py：28 测试全过
-- ✅ pose-py / backend / frontend / engine-js：代码完成
+**代码与测试（2026-06-25）：**
+- ✅ engine-py：115 测试全过（29 身体 + 86 面部）
+- ✅ 深蹲实时 + 离线完整可用
+- ✅ 面部 12 区皮肤检测 + 训练建议（后端 API）
+- ✅ 面部实时训练追踪（扭嘴/鼓腮/眯眼）
 - ⚠️ pose-py / backend / frontend / engine-js：零测试
 
-**基础设施（2026-06-24 完成）：**
-- ✅ Dockerfile 重构：镜像分层，依存从 requirements.txt 读取，源码 volume 挂载
-- ✅ 镜像继承链：har-engine → har-mediapipe → har-pose → har-backend
-- ✅ mediapipe 层独立：`mediapipe-base/Dockerfile`，重型依赖隔离，极少重建
-- ✅ 模型本地化：`scripts/download-models.sh` → `models/`，compose 挂载进容器
-- ✅ `docker compose up` 全部 6 服务运行（postgres, redis, minio, celery-worker, backend, frontend）
-- ✅ HTTPS 局域网访问：8080 (HTTP) / 8443 (HTTPS)
-
-**待处理：**
-- ⬜ 补 pose-py / backend / frontend 测试
-- ⬜ engine-js 与 frontend/lib 两个 har-engine.js 版本同步（阈值、warmup 不一致）
-- ⬜ backend/pipeline.py 膝盖过脚尖追踪
-- ⬜ K8s 部署
+**K8s 迁移（kind 验证通过）：**
+- ✅ kind 集群 4 节点 Running
+- ✅ 5 Pods 全部 1/1 Ready (backend, celery, frontend, postgres, redis)
+- ✅ NodePort 访问 `http://127.0.0.1:8080` 正常
+- ✅ API 代理 `/api/health → 200`
+- ✅ Kustomize 3 环境 (base/kind/production)
+- ⚠️ 手机 NodePort 访问 502（宿主机正常）
+- ⬜ ingress-nginx（网络不通，ImagePullBackOff）
+- ⬜ 生产级 Secret 加密
+- ⬜ CI/CD (Harbor + ArgoCD)
