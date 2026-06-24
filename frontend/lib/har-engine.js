@@ -44,7 +44,7 @@ function midpoint(a, b) {
  * @returns {number} Angle in degrees from vertical.
  */
 function torsoAngleFromVertical(midShoulder, midHip) {
-    const vertical = [0, 1, 0];
+    const vertical = [0, -1, 0];  // MediaPipe: y=0 is top
     const torso = [midShoulder[0] - midHip[0], midShoulder[1] - midHip[1], midShoulder[2] - midHip[2]];
     const norm = Math.sqrt(torso[0] * torso[0] + torso[1] * torso[1] + torso[2] * torso[2]);
     if (norm < 1e-9) return 0;
@@ -52,10 +52,23 @@ function torsoAngleFromVertical(midShoulder, midHip) {
     return Math.acos(cos) * (180 / Math.PI);
 }
 
+/**
+ * Check if knee projects forward past toes (poor form).
+ * Assumes side-view camera.
+ * @param {number[]} knee
+ * @param {number[]} ankle
+ * @param {number[]} footIndex
+ * @returns {boolean}
+ */
+function kneeOverToes(knee, ankle, footIndex) {
+    return knee[0] > footIndex[0];
+}
+
 // ---------- EMA Filter ----------
 
 class EMAFilter {
     constructor(alpha = 0.5) {
+        if (alpha <= 0 || alpha > 1) throw new Error("alpha must be in (0, 1]");
         this.alpha = alpha;
         this.value = null;
     }
@@ -105,14 +118,16 @@ class KeypointSmoother {
 // ---------- State Machine ----------
 
 class StateMachine {
-    static THRESHOLD_STANDING = 155;
+    static THRESHOLD_STANDING = 125;
     static THRESHOLD_BOTTOM = 100;
 
-    constructor(hysteresisFrames = 3) {
+    constructor(hysteresisFrames = 2, warmupFrames = 10) {
         this.hysteresisFrames = hysteresisFrames;
-        this.state = 'standing';
+        this.warmupFrames = warmupFrames;
+        this.state = "standing";
         this.repCount = 0;
         this.buffer = [];
+        this.warmup = 0;
     }
 
     _nextState(kneeAngle) {
@@ -120,7 +135,7 @@ class StateMachine {
         const tBottom = StateMachine.THRESHOLD_BOTTOM;
         const s = this.state;
 
-        if (s === 'standing' && kneeAngle < tStand) return 'descending';
+        if (s === 'standing' && kneeAngle <= tStand) return 'descending';
         if (s === 'descending') {
             if (kneeAngle <= tBottom) return 'bottom';
             if (kneeAngle >= tStand) return 'standing';
@@ -136,16 +151,18 @@ class StateMachine {
     update(kneeAngle) {
         const candidate = this._nextState(kneeAngle);
         this.buffer.push(candidate);
+        this.warmup++;
 
         if (this.buffer.length >= this.hysteresisFrames) {
-            // Keep only the last N frames
             if (this.buffer.length > this.hysteresisFrames) {
                 this.buffer.shift();
             }
             const first = this.buffer[0];
             if (first !== null && this.buffer.every(s => s === first)) {
-                if (first === 'standing' && this.state === 'ascending') {
-                    this.repCount++;
+                if (this.state === 'ascending' && this.warmup > this.warmupFrames) {
+                    if (first === 'standing' || first === 'bottom') {
+                        this.repCount++;
+                    }
                 }
                 this.state = first;
             }
@@ -154,9 +171,10 @@ class StateMachine {
     }
 
     reset() {
-        this.state = 'standing';
+        this.state = "standing";
         this.repCount = 0;
         this.buffer = [];
+        this.warmup = 0;
     }
 }
 
@@ -180,10 +198,10 @@ const QUALITY = {
 class SquatAnalyzer {
     constructor() {
         this.kpSmoother = new KeypointSmoother(0.3);
-        this.leftKneeEMA = new EMAFilter(0.5);
-        this.rightKneeEMA = new EMAFilter(0.5);
-        this.torsoEMA = new EMAFilter(0.5);
-        this.stateMachine = new StateMachine(3);
+        this.leftKneeEMA = new EMAFilter(0.7);
+        this.rightKneeEMA = new EMAFilter(0.7);
+        this.torsoEMA = new EMAFilter(0.7);
+        this.stateMachine = new StateMachine(2, 10);
         this.repData = [];
         this.completedReps = [];
         this.timeline = [];
@@ -250,11 +268,6 @@ class SquatAnalyzer {
      */
     process(keypoints, dt) {
         if (!this._checkKeypointsValid(keypoints)) {
-            this.skipCount++;
-            if (this.skipCount > 5) {
-                this.stateMachine.reset();
-                this.skipCount = 0;
-            }
             return {
                 state: this.stateMachine.state,
                 repCount: this.stateMachine.repCount,
@@ -262,24 +275,16 @@ class SquatAnalyzer {
                 alerts: ['请正对摄像头'],
             };
         }
-        this.skipCount = 0;
 
         // Smooth keypoints
         const smoothed = this.kpSmoother.update(keypoints);
 
-        // Calculate angles
-        const rawAngles = this.calculateAngles(smoothed);
+        // Calculate angles (raw — no EMA; KeypointSmoother is sufficient)
+        const angles = this.calculateAngles(smoothed);
 
-        // EMA smooth the angles
-        const angles = {
-            left_knee: this.leftKneeEMA.update(rawAngles.left_knee),
-            right_knee: this.rightKneeEMA.update(rawAngles.right_knee),
-            torso: this.torsoEMA.update(rawAngles.torso),
-        };
-
-        // State machine
-        const avgKnee = (angles.left_knee + angles.right_knee) / 2;
-        const state = this.stateMachine.update(avgKnee);
+        // State machine — use straighter leg (max) for asymmetric stance/camera
+        const bestKnee = Math.max(angles.left_knee, angles.right_knee);
+        const state = this.stateMachine.update(bestKnee);
 
         // Track rep completion
         if (this.stateMachine.repCount > this.repCount) {
@@ -289,7 +294,7 @@ class SquatAnalyzer {
 
         // Accumulate rep data
         this.repData.push({
-            avg_knee: avgKnee,
+            avg_knee: (angles.left_knee + angles.right_knee) / 2,
             left_knee: angles.left_knee,
             right_knee: angles.right_knee,
             torso: angles.torso,
@@ -326,6 +331,7 @@ if (typeof window !== 'undefined') {
         vectorAngle,
         midpoint,
         torsoAngleFromVertical,
+        kneeOverToes,
         EMAFilter,
         KeypointSmoother,
         StateMachine,
