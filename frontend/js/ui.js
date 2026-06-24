@@ -30,12 +30,20 @@ window.UI = (() => {
     function showMode(mode) {
         const realtimePanel = document.getElementById('realtime-panel');
         const uploadPanel = document.getElementById('upload-panel');
-        if (mode === 'realtime') {
-            if (realtimePanel) realtimePanel.style.display = 'block';
-            if (uploadPanel) uploadPanel.style.display = 'none';
-        } else {
+        const facePanel = document.getElementById('face-panel');
+        if (mode === 'face') {
             if (realtimePanel) realtimePanel.style.display = 'none';
-            if (uploadPanel) uploadPanel.style.display = 'block';
+            if (uploadPanel) uploadPanel.style.display = 'none';
+            if (typeof showFaceMode === 'function') showFaceMode();
+        } else {
+            if (typeof hideFaceMode === 'function') hideFaceMode();
+            if (mode === 'realtime') {
+                if (realtimePanel) realtimePanel.style.display = 'block';
+                if (uploadPanel) uploadPanel.style.display = 'none';
+            } else {
+                if (realtimePanel) realtimePanel.style.display = 'none';
+                if (uploadPanel) uploadPanel.style.display = 'block';
+            }
         }
     }
 

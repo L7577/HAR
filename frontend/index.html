@@ -10,8 +10,9 @@
     <header>
         <h1>动作分析</h1>
         <div class="mode-tabs">
-            <button class="mode-btn active" data-mode="realtime">实时分析</button>
+            <button class="mode-btn active" data-mode="realtime">深蹲</button>
             <button class="mode-btn" data-mode="upload">离线分析</button>
+            <button class="mode-btn" data-mode="face">面部训练</button>
         </div>
     </header>
 
@@ -59,21 +60,70 @@
             </div>
             <div id="report-content" class="report-container"></div>
         </div>
+
+        <!-- Face training panel -->
+        <div id="face-panel" style="display:none">
+            <div class="exercise-selector">
+                <label>选择训练：</label>
+                <select id="face-exercise-select">
+                    <option value="mouth_twist">扭嘴练习</option>
+                    <option value="puff_cheek">鼓腮练习</option>
+                    <option value="eye_squint">眯眼放松</option>
+                </select>
+                <button id="face-reset-btn" class="btn">重置</button>
+            </div>
+            <div class="camera-container">
+                <video id="face-video" autoplay playsinline></video>
+                <canvas id="face-overlay"></canvas>
+            </div>
+            <div class="stats-panel">
+                <div class="stat">
+                    <span class="label">训练</span>
+                    <span id="face-exercise-name" class="value">--</span>
+                </div>
+                <div class="stat">
+                    <span class="label">状态</span>
+                    <span id="face-phase" class="value">--</span>
+                </div>
+                <div class="stat">
+                    <span class="label">次数</span>
+                    <span id="face-rep-count" class="value big">0</span>
+                </div>
+                <div class="stat">
+                    <span class="label">位移</span>
+                    <span id="face-displacement" class="value">--</span>
+                </div>
+                <div class="stat">
+                    <span class="label">对称度</span>
+                    <span id="face-symmetry" class="value">--%</span>
+                </div>
+                <div class="stat">
+                    <span class="label">保持</span>
+                    <span id="face-hold" class="value">--</span>
+                </div>
+                <div id="face-alerts" class="alerts-container" style="display:none"></div>
+            </div>
+        </div>
     </main>
 
     <script type="importmap">
     {"imports":{"@mediapipe/tasks-vision":"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs"}}
     </script>
     <script type="module">
-    import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+    import { FilesetResolver, PoseLandmarker, FaceLandmarker } from '@mediapipe/tasks-vision';
     window.FilesetResolver = FilesetResolver;
     window.PoseLandmarker = PoseLandmarker;
+    window.FaceLandmarker = FaceLandmarker;
     </script>
 
-    <!-- App scripts -->
+    <!-- Body analysis scripts -->
     <script src="lib/har-engine.js"></script>
     <script src="js/camera.js"></script>
     <script src="js/renderer.js"></script>
+    <!-- Face analysis scripts -->
+    <script src="lib/har-face-engine.js"></script>
+    <script src="js/face-ui.js"></script>
+    <!-- Shared -->
     <script src="js/api.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/app.js"></script>

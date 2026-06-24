@@ -22,17 +22,31 @@
     // Mode switching
     modeBtns.forEach(btn => {
         btn.addEventListener('click', () => {
-            mode = btn.dataset.mode;
+            const newMode = btn.dataset.mode;
             modeBtns.forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            UI.showMode(mode);
-            if (mode === 'realtime') {
+            UI.showMode(newMode);
+            if (newMode === 'realtime') {
+                stopFaceIfNeeded(mode);
+                mode = newMode;
                 startRealtime();
+            } else if (newMode === 'face') {
+                stopRealtime();
+                mode = newMode;
+                // Face mode is activated by UI.showMode → showFaceMode
             } else {
                 stopRealtime();
+                stopFaceIfNeeded(mode);
+                mode = newMode;
             }
         });
     });
+
+    function stopFaceIfNeeded(prevMode) {
+        if (prevMode === 'face' && typeof hideFaceMode === 'function') {
+            hideFaceMode();
+        }
+    }
 
     // Reset button
     if (resetBtn) {
